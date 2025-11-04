@@ -255,13 +255,16 @@ export default function Study() {
       flashCardRef.current.resetFlip();
     }
     
-    setTimeout(() => {
-      if (currentIndex < totalCards - 1) {
-        setCurrentIndex(currentIndex + 1);
-      } else {
-        setIsSessionComplete(true);
-      }
-    }, 300);
+    // In wrong mode, don't advance to next card - stay on the same card for re-learning
+    if (!isWrongMode) {
+      setTimeout(() => {
+        if (currentIndex < totalCards - 1) {
+          setCurrentIndex(currentIndex + 1);
+        } else {
+          setIsSessionComplete(true);
+        }
+      }, 300);
+    }
   };
 
   const handleSkip = () => {
@@ -399,7 +402,7 @@ export default function Study() {
       />
 
       {/* Fixed exit button */}
-      <div className="fixed top-4 left-4 z-50">
+      <div className="fixed top-6 left-4 z-50 md:top-4">
         <Link href="/">
           <Button variant="ghost" size="sm" data-testid="button-exit">
             <Home className="w-4 h-4 mr-2" />
