@@ -74,9 +74,7 @@ export default function Home() {
 
   const deleteAllMutation = useMutation({
     mutationFn: async () => {
-      await apiRequest("/api/flashcards", {
-        method: "DELETE",
-      });
+      await apiRequest("DELETE", "/api/flashcards");
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["/api/flashcards"] });
@@ -159,29 +157,61 @@ export default function Home() {
           </div>
 
           {cardCount > 0 ? (
-            <Card className="max-w-md mx-auto">
-              <CardContent className="p-8 space-y-6">
-                <div className="space-y-2">
-                  <p className="text-sm font-medium text-muted-foreground uppercase tracking-wide font-mono">
-                    準備開始學習
-                  </p>
-                  <p className="text-3xl font-bold text-foreground" data-testid="text-card-count">
-                    {cardCount} 張卡片
-                  </p>
-                  {wrongCount > 0 && (
-                    <p className="text-sm text-destructive">
-                      {wrongCount} 題答錯
-                    </p>
-                  )}
+            <>
+              {/* Decks Section */}
+              {decks && decks.length > 0 && (
+                <div className="mb-8">
+                  <h3 className="text-xl font-semibold mb-4">我的卡片組</h3>
+                  <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
+                    {decks.map((deck) => {
+                      const deckCardCount = flashcards?.filter(fc => fc.deckId === deck.id).length || 0;
+                      return (
+                        <Card key={deck.id}>
+                          <CardContent className="p-6 space-y-3">
+                            <div className="flex items-start justify-between">
+                              <div>
+                                <h4 className="font-semibold text-lg">{deck.name}</h4>
+                                <p className="text-sm text-muted-foreground">{deckCardCount} 張卡片</p>
+                              </div>
+                              <FolderOpen className="w-5 h-5 text-muted-foreground" />
+                            </div>
+                            <Link href={`/study?deckId=${deck.id}`}>
+                              <Button size="sm" className="w-full" data-testid={`button-study-deck-${deck.id}`}>
+                                <BookOpen className="w-4 h-4 mr-2" />
+                                開始學習
+                              </Button>
+                            </Link>
+                          </CardContent>
+                        </Card>
+                      );
+                    })}
+                  </div>
                 </div>
+              )}
 
-                <div className="space-y-3">
-                  <Link href="/study">
-                    <Button size="lg" className="w-full" data-testid="button-start-study">
-                      <BookOpen className="w-5 h-5 mr-2" />
-                      開始學習
-                    </Button>
-                  </Link>
+              <Card className="max-w-md mx-auto">
+                <CardContent className="p-8 space-y-6">
+                  <div className="space-y-2">
+                    <p className="text-sm font-medium text-muted-foreground uppercase tracking-wide font-mono">
+                      所有卡片
+                    </p>
+                    <p className="text-3xl font-bold text-foreground" data-testid="text-card-count">
+                      {cardCount} 張卡片
+                    </p>
+                    {wrongCount > 0 && (
+                      <p className="text-sm text-destructive">
+                        {wrongCount} 題答錯
+                      </p>
+                    )}
+                  </div>
+
+                  <div className="space-y-3">
+                    <Link href="/study">
+                      <Button size="lg" className="w-full" data-testid="button-start-study">
+                        <BookOpen className="w-5 h-5 mr-2" />
+                        學習所有卡片
+                      </Button>
+                    </Link>
 
                   {wrongCount > 0 && (
                     <Link href="/study/wrong">
@@ -242,6 +272,7 @@ export default function Home() {
                 </div>
               </CardContent>
             </Card>
+            </>
           ) : (
             <Card className="max-w-md mx-auto">
               <CardContent className="p-8 space-y-6 text-center">

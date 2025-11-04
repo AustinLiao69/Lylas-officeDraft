@@ -37,6 +37,7 @@ export interface IStorage {
   // Wrong Answers (all operations now scoped to userId)
   getAllWrongAnswers(userId: string): Promise<WrongAnswer[]>;
   createWrongAnswer(wrongAnswer: InsertWrongAnswer, userId: string): Promise<WrongAnswer>;
+  deleteWrongAnswer(flashcardId: string, userId: string): Promise<void>;
   deleteAllWrongAnswers(userId: string): Promise<void>;
 }
 
@@ -137,6 +138,12 @@ export class DbStorage implements IStorage {
       .values({ ...wrongAnswer, userId })
       .returning();
     return result[0];
+  }
+
+  async deleteWrongAnswer(flashcardId: string, userId: string): Promise<void> {
+    await db.delete(wrongAnswers).where(
+      and(eq(wrongAnswers.flashcardId, flashcardId), eq(wrongAnswers.userId, userId))
+    );
   }
 
   async deleteAllWrongAnswers(userId: string): Promise<void> {

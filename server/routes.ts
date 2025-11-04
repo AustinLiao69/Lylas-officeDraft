@@ -175,6 +175,17 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
+  // Delete a specific wrong answer for current user
+  app.delete("/api/wrong-answers/:flashcardId", isAuthenticated, async (req: any, res) => {
+    try {
+      const userId = req.user.claims.sub;
+      await storage.deleteWrongAnswer(req.params.flashcardId, userId);
+      res.json({ success: true });
+    } catch (error) {
+      res.status(500).json({ error: "Failed to delete wrong answer" });
+    }
+  });
+
   // Clear all wrong answers for current user
   app.delete("/api/wrong-answers", isAuthenticated, async (req: any, res) => {
     try {

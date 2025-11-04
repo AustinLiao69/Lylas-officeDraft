@@ -30,6 +30,10 @@ export default function Study() {
   const { toast } = useToast();
 
   const isWrongMode = location === "/study/wrong";
+  
+  // Get deckId from query parameters
+  const urlParams = new URLSearchParams(window.location.search);
+  const deckId = urlParams.get('deckId');
 
   const { data: flashcards, isLoading } = useQuery<Flashcard[]>({
     queryKey: ["/api/flashcards"],
@@ -41,11 +45,7 @@ export default function Study() {
 
   const markWrongMutation = useMutation({
     mutationFn: async (flashcardId: string) => {
-      return await apiRequest("/api/wrong-answers", {
-        method: "POST",
-        body: JSON.stringify({ flashcardId }),
-        headers: { "Content-Type": "application/json" },
-      });
+      return await apiRequest("POST", "/api/wrong-answers", { flashcardId });
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["/api/wrong-answers"] });
@@ -64,11 +64,18 @@ export default function Study() {
     },
   });
 
+  const deleteWrongAnswerMutation = useMutation({
+    mutationFn: async (flashcardId: string) => {
+      return await apiRequest("DELETE", `/api/wrong-answers/${flashcardId}`);
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/wrong-answers"] });
+    },
+  });
+
   const clearWrongAnswersMutation = useMutation({
     mutationFn: async () => {
-      return await apiRequest("/api/wrong-answers", {
-        method: "DELETE",
-      });
+      return await apiRequest("DELETE", "/api/wrong-answers");
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["/api/wrong-answers"] });
@@ -102,15 +109,22 @@ export default function Study() {
         setIsSessionComplete(false);
       }
     } else {
-      // Normal mode: show all flashcards
+      // Normal mode: show flashcards (filtered by deck if deckId is present)
       if (flashcards && flashcards.length > 0) {
-        const shuffled = [...flashcards].sort(() => Math.random() - 0.5);
+        let cardsToStudy = flashcards;
+        
+        // Filter by deck if deckId is specified
+        if (deckId) {
+          cardsToStudy = flashcards.filter(fc => fc.deckId === deckId);
+        }
+        
+        const shuffled = [...cardsToStudy].sort(() => Math.random() - 0.5);
         setShuffledCards(shuffled);
         setCurrentIndex(0);
         setIsSessionComplete(false);
       }
     }
-  }, [flashcards, wrongAnswers, isWrongMode]);
+  }, [flashcards, wrongAnswers, isWrongMode, deckId]);
 
   if (isLoading) {
     return (
@@ -165,6 +179,11 @@ export default function Study() {
   const completedCount = currentIndex;
 
   const handleCorrect = () => {
+    // If in wrong mode and user got it correct, remove from wrong answers
+    if (isWrongMode && currentCard) {
+      deleteWrongAnswerMutation.mutate(currentCard.id);
+    }
+    
     // Reset flip before moving to next card
     if (flashCardRef.current) {
       flashCardRef.current.resetFlip();
