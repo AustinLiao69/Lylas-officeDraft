@@ -30,7 +30,7 @@ export default function Study() {
   const { toast } = useToast();
 
   const isWrongMode = location === "/study/wrong";
-  
+
   // Get deckId from query parameters
   const urlParams = new URLSearchParams(window.location.search);
   const deckId = urlParams.get('deckId');
@@ -131,12 +131,12 @@ export default function Study() {
       // Normal mode: show flashcards (filtered by deck if deckId is present)
       if (flashcards && flashcards.length > 0) {
         let cardsToStudy = flashcards;
-        
+
         // Filter by deck if deckId is specified
         if (deckId) {
           cardsToStudy = flashcards.filter(fc => fc.deckId === deckId);
         }
-        
+
         if (cardsToStudy.length === 0) {
           // Deck filter resulted in no cards
           setShuffledCards([]);
@@ -201,7 +201,7 @@ export default function Study() {
         </div>
       );
     }
-    
+
     // No cards after filtering
     return (
       <div className="min-h-screen flex items-center justify-center bg-background">
@@ -229,12 +229,12 @@ export default function Study() {
       console.log('[Study] Deleting wrong answer for flashcard:', currentCard.id);
       deleteWrongAnswerMutation.mutate(currentCard.id);
     }
-    
+
     // Reset flip before moving to next card
     if (flashCardRef.current) {
       flashCardRef.current.resetFlip();
     }
-    
+
     setTimeout(() => {
       if (currentIndex < totalCards - 1) {
         setCurrentIndex(currentIndex + 1);
@@ -249,14 +249,19 @@ export default function Study() {
       markWrongMutation.mutate(currentCard.id);
       setSessionWrongCount(sessionWrongCount + 1);
     }
-    
-    // Reset flip before moving to next card
-    if (flashCardRef.current) {
-      flashCardRef.current.resetFlip();
-    }
-    
-    // In wrong mode, don't advance to next card - stay on the same card for re-learning
-    if (!isWrongMode) {
+
+    if (isWrongMode) {
+      // In wrong mode, reset the card flip for re-learning (no advancement)
+      if (flashCardRef.current) {
+        flashCardRef.current.resetFlip();
+      }
+      return;
+    } else {
+      // In normal mode, reset flip and advance to next card
+      if (flashCardRef.current) {
+        flashCardRef.current.resetFlip();
+      }
+
       setTimeout(() => {
         if (currentIndex < totalCards - 1) {
           setCurrentIndex(currentIndex + 1);
@@ -272,7 +277,7 @@ export default function Study() {
     if (flashCardRef.current) {
       flashCardRef.current.resetFlip();
     }
-    
+
     setTimeout(() => {
       if (currentIndex < totalCards - 1) {
         setCurrentIndex(currentIndex + 1);
@@ -315,7 +320,7 @@ export default function Study() {
           total={totalCards}
           wrongCount={sessionWrongCount}
         />
-        
+
         <div className="pt-24 pb-12 px-4">
           <div className="max-w-2xl mx-auto text-center space-y-8">
             <div className="space-y-4">
