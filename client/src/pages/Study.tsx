@@ -398,15 +398,20 @@ export default function Study() {
         wrongCount={sessionWrongCount}
       />
 
+      {/* Fixed exit button */}
+      <div className="fixed top-4 left-4 z-50">
+        <Link href="/">
+          <Button variant="ghost" size="sm" data-testid="button-exit">
+            <Home className="w-4 h-4 mr-2" />
+            離開
+          </Button>
+        </Link>
+      </div>
+
       <div className="pt-24 pb-12 px-4">
         <div className="max-w-4xl mx-auto space-y-8">
           <div className="flex justify-between items-center">
-            <Link href="/">
-              <Button variant="ghost" size="sm" data-testid="button-exit">
-                <Home className="w-4 h-4 mr-2" />
-                離開
-              </Button>
-            </Link>
+            <div></div>
 
             {isWrongMode && (
               <div className="flex items-center gap-2 px-4 py-2 bg-destructive/10 rounded-lg">

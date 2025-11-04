@@ -122,7 +122,7 @@ export default function Home() {
         <div className="max-w-4xl mx-auto px-4 py-4 flex justify-between items-center">
           <div>
             <h1 className="text-xl font-bold">Maliyaw</h1>
-            <p className="text-sm text-muted-foreground">一天一點 自我改變</p>
+            <p className="text-sm text-muted-foreground">一天一點<br />自我改變</p>
           </div>
           <div className="flex items-center gap-4">
             {user && (
