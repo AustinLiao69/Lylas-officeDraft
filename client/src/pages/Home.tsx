@@ -1,13 +1,15 @@
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
-import { BookOpen, Upload, Sparkles, LogOut, Trash2, Brain } from "lucide-react";
+import { BookOpen, Upload, Sparkles, LogOut, Trash2, Brain, Plus, FolderOpen } from "lucide-react";
 import { Link } from "wouter";
-import { type Flashcard } from "@shared/schema";
+import { type Flashcard, type Deck } from "@shared/schema";
 import { useAuth } from "@/hooks/useAuth";
 import { useToast } from "@/hooks/use-toast";
 import { queryClient, apiRequest } from "@/lib/queryClient";
 import { isUnauthorizedError } from "@/lib/authUtils";
+import { useState } from "react";
+import { Input } from "@/components/ui/input";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -19,17 +21,55 @@ import {
   AlertDialogTitle,
   AlertDialogTrigger,
 } from "@/components/ui/alert-dialog";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+  DialogTrigger,
+} from "@/components/ui/dialog";
 
 export default function Home() {
   const { user } = useAuth();
   const { toast } = useToast();
+  const [newDeckName, setNewDeckName] = useState("");
+  const [isCreateDeckDialogOpen, setIsCreateDeckDialogOpen] = useState(false);
 
   const { data: flashcards, isLoading } = useQuery<Flashcard[]>({
     queryKey: ["/api/flashcards"],
   });
 
+  const { data: decks } = useQuery<Deck[]>({
+    queryKey: ["/api/decks"],
+  });
+
   const { data: wrongAnswersData } = useQuery<any[]>({
     queryKey: ["/api/wrong-answers"],
+  });
+
+  const createDeckMutation = useMutation({
+    mutationFn: async (name: string) => {
+      const res = await apiRequest("POST", "/api/decks", { name });
+      return await res.json();
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/decks"] });
+      setNewDeckName("");
+      setIsCreateDeckDialogOpen(false);
+      toast({
+        title: "成功",
+        description: "已創建新卡片組",
+      });
+    },
+    onError: (error) => {
+      toast({
+        title: "錯誤",
+        description: "創建卡片組失敗",
+        variant: "destructive",
+      });
+    },
   });
 
   const deleteAllMutation = useMutation({

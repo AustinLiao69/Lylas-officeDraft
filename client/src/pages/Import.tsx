@@ -9,27 +9,71 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { Upload, FileSpreadsheet, CheckCircle2, ArrowLeft } from "lucide-react";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Upload, FileSpreadsheet, CheckCircle2, ArrowLeft, Plus } from "lucide-react";
 import { Link, useLocation } from "wouter";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQueryClient, useQuery } from "@tanstack/react-query";
 import { apiRequest } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 import { isUnauthorizedError } from "@/lib/authUtils";
 import * as XLSX from "xlsx";
-import { type InsertFlashcard } from "@shared/schema";
+import { type InsertFlashcard, type Deck } from "@shared/schema";
 
 export default function Import() {
   const [, setLocation] = useLocation();
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [previewData, setPreviewData] = useState<InsertFlashcard[]>([]);
   const [isProcessing, setIsProcessing] = useState(false);
+  const [selectedDeck, setSelectedDeck] = useState<string | null>(null);
+  const [newDeckName, setNewDeckName] = useState("");
+  const [isCreatingDeck, setIsCreatingDeck] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const queryClient = useQueryClient();
   const { toast } = useToast();
 
+  const { data: decks } = useQuery<Deck[]>({
+    queryKey: ["/api/decks"],
+  });
+
+  const createDeckMutation = useMutation({
+    mutationFn: async (name: string) => {
+      const res = await apiRequest("POST", "/api/decks", { name });
+      return await res.json();
+    },
+    onSuccess: (newDeck) => {
+      queryClient.invalidateQueries({ queryKey: ["/api/decks"] });
+      setSelectedDeck(newDeck.id);
+      setIsCreatingDeck(false);
+      setNewDeckName("");
+      toast({
+        title: "成功",
+        description: "已創建新卡片組",
+      });
+    },
+    onError: () => {
+      toast({
+        title: "錯誤",
+        description: "創建卡片組失敗",
+        variant: "destructive",
+      });
+    },
+  });
+
   const importMutation = useMutation({
-    mutationFn: async (flashcards: InsertFlashcard[]) => {
-      const res = await apiRequest("POST", "/api/flashcards/import", { flashcards });
+    mutationFn: async ({ flashcards, deckId }: { flashcards: InsertFlashcard[], deckId?: string | null }) => {
+      const flashcardsWithDeck = flashcards.map(fc => ({
+        ...fc,
+        deckId: deckId || undefined
+      }));
+      const res = await apiRequest("POST", "/api/flashcards/import", { flashcards: flashcardsWithDeck });
       return await res.json();
     },
     onSuccess: () => {
@@ -110,7 +154,13 @@ export default function Import() {
 
   const handleImport = () => {
     if (previewData.length > 0) {
-      importMutation.mutate(previewData);
+      importMutation.mutate({ flashcards: previewData, deckId: selectedDeck });
+    }
+  };
+
+  const handleCreateDeck = () => {
+    if (newDeckName.trim()) {
+      createDeckMutation.mutate(newDeckName.trim());
     }
   };
 
@@ -251,6 +301,66 @@ export default function Import() {
                       還有 {previewData.length - 50} 張卡片未顯示...
                     </div>
                   )}
+                </div>
+
+                {/* Deck Selection */}
+                <div className="space-y-3 border-t pt-4">
+                  <Label>選擇卡片組（可選）</Label>
+                  {!isCreatingDeck ? (
+                    <div className="flex gap-2">
+                      <Select value={selectedDeck || "none"} onValueChange={(value) => setSelectedDeck(value === "none" ? null : value)}>
+                        <SelectTrigger data-testid="select-deck">
+                          <SelectValue placeholder="選擇卡片組或不分組" />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="none">不分組</SelectItem>
+                          {decks?.map((deck) => (
+                            <SelectItem key={deck.id} value={deck.id}>{deck.name}</SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        onClick={() => setIsCreatingDeck(true)}
+                        data-testid="button-new-deck"
+                      >
+                        <Plus className="w-4 h-4 mr-2" />
+                        新增
+                      </Button>
+                    </div>
+                  ) : (
+                    <div className="flex gap-2">
+                      <Input
+                        placeholder="輸入新卡片組名稱（例如：單字、句型）"
+                        value={newDeckName}
+                        onChange={(e) => setNewDeckName(e.target.value)}
+                        onKeyDown={(e) => e.key === "Enter" && handleCreateDeck()}
+                        data-testid="input-new-deck"
+                      />
+                      <Button
+                        type="button"
+                        onClick={handleCreateDeck}
+                        disabled={!newDeckName.trim() || createDeckMutation.isPending}
+                        data-testid="button-create-deck"
+                      >
+                        創建
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        onClick={() => {
+                          setIsCreatingDeck(false);
+                          setNewDeckName("");
+                        }}
+                      >
+                        取消
+                      </Button>
+                    </div>
+                  )}
+                  <p className="text-xs text-muted-foreground">
+                    卡片組可以幫助您分類管理不同類型的學習內容
+                  </p>
                 </div>
 
                 <div className="flex gap-3">
