@@ -5,9 +5,12 @@ import {
   type InsertWrongAnswer,
   type User,
   type UpsertUser,
+  type Deck,
+  type InsertDeck,
   flashcards,
   wrongAnswers,
   users,
+  decks,
 } from "@shared/schema";
 import { db } from "./db";
 import { eq, and } from "drizzle-orm";
@@ -17,8 +20,15 @@ export interface IStorage {
   getUser(id: string): Promise<User | undefined>;
   upsertUser(user: UpsertUser): Promise<User>;
 
+  // Decks (card collections)
+  getAllDecks(userId: string): Promise<Deck[]>;
+  getDeck(id: string, userId: string): Promise<Deck | undefined>;
+  createDeck(deck: InsertDeck, userId: string): Promise<Deck>;
+  deleteDeck(id: string, userId: string): Promise<void>;
+
   // Flashcards (all operations now scoped to userId)
   getAllFlashcards(userId: string): Promise<Flashcard[]>;
+  getFlashcardsByDeck(deckId: string, userId: string): Promise<Flashcard[]>;
   getFlashcard(id: string, userId: string): Promise<Flashcard | undefined>;
   createFlashcard(flashcard: InsertFlashcard, userId: string): Promise<Flashcard>;
   createFlashcards(flashcardList: InsertFlashcard[], userId: string): Promise<Flashcard[]>;
@@ -52,9 +62,41 @@ export class DbStorage implements IStorage {
     return user;
   }
 
+  // Decks (card collections)
+  async getAllDecks(userId: string): Promise<Deck[]> {
+    return await db.select().from(decks).where(eq(decks.userId, userId));
+  }
+
+  async getDeck(id: string, userId: string): Promise<Deck | undefined> {
+    const result = await db
+      .select()
+      .from(decks)
+      .where(and(eq(decks.id, id), eq(decks.userId, userId)));
+    return result[0];
+  }
+
+  async createDeck(deck: InsertDeck, userId: string): Promise<Deck> {
+    const result = await db
+      .insert(decks)
+      .values({ ...deck, userId })
+      .returning();
+    return result[0];
+  }
+
+  async deleteDeck(id: string, userId: string): Promise<void> {
+    await db.delete(decks).where(and(eq(decks.id, id), eq(decks.userId, userId)));
+  }
+
   // Flashcards (all operations now scoped to userId)
   async getAllFlashcards(userId: string): Promise<Flashcard[]> {
     return await db.select().from(flashcards).where(eq(flashcards.userId, userId));
+  }
+
+  async getFlashcardsByDeck(deckId: string, userId: string): Promise<Flashcard[]> {
+    return await db
+      .select()
+      .from(flashcards)
+      .where(and(eq(flashcards.deckId, deckId), eq(flashcards.userId, userId)));
   }
 
   async getFlashcard(id: string, userId: string): Promise<Flashcard | undefined> {

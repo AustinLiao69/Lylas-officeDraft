@@ -28,10 +28,20 @@ export const users = pgTable("users", {
 export type UpsertUser = typeof users.$inferInsert;
 export type User = typeof users.$inferSelect;
 
-// Flashcards table - now associated with users
+// Decks table - card collections (e.g., "單字", "句型", "文法")
+export const decks = pgTable("decks", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  userId: varchar("user_id").notNull().references(() => users.id),
+  name: text("name").notNull(),
+  description: text("description"),
+  createdAt: timestamp("created_at").defaultNow(),
+});
+
+// Flashcards table - now associated with users and decks
 export const flashcards = pgTable("flashcards", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
   userId: varchar("user_id").notNull().references(() => users.id),
+  deckId: varchar("deck_id").references(() => decks.id),
   word: text("word").notNull(),
   answer: text("answer").notNull(),
   createdAt: timestamp("created_at").defaultNow(),
@@ -43,6 +53,12 @@ export const wrongAnswers = pgTable("wrong_answers", {
   userId: varchar("user_id").notNull().references(() => users.id),
   flashcardId: varchar("flashcard_id").notNull().references(() => flashcards.id),
   markedAt: timestamp("marked_at").notNull().defaultNow(),
+});
+
+export const insertDeckSchema = createInsertSchema(decks).omit({
+  id: true,
+  userId: true,
+  createdAt: true,
 });
 
 export const insertFlashcardSchema = createInsertSchema(flashcards).omit({
@@ -57,6 +73,8 @@ export const insertWrongAnswerSchema = createInsertSchema(wrongAnswers).omit({
   markedAt: true,
 });
 
+export type InsertDeck = z.infer<typeof insertDeckSchema>;
+export type Deck = typeof decks.$inferSelect;
 export type InsertFlashcard = z.infer<typeof insertFlashcardSchema>;
 export type Flashcard = typeof flashcards.$inferSelect;
 export type InsertWrongAnswer = z.infer<typeof insertWrongAnswerSchema>;

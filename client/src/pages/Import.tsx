@@ -73,15 +73,17 @@ export default function Import() {
         const data = new Uint8Array(e.target?.result as ArrayBuffer);
         const workbook = XLSX.read(data, { type: "array" });
         const firstSheet = workbook.Sheets[workbook.SheetNames[0]];
-        const jsonData = XLSX.utils.sheet_to_json<{ [key: string]: string }>(firstSheet);
+        const jsonData = XLSX.utils.sheet_to_json<{ [key: string]: string }>(firstSheet, { header: 1 });
+
+        console.log("Excel解析結果:", jsonData);
 
         const flashcards: InsertFlashcard[] = jsonData
-          .map((row, index) => {
-            const keys = Object.keys(row);
-            if (keys.length < 2) return null;
+          .map((row: any, index) => {
+            if (!Array.isArray(row)) return null;
+            if (row.length < 2) return null;
 
-            const word = String(row[keys[0]] || "").trim();
-            const answer = String(row[keys[1]] || "").trim();
+            const word = String(row[0] || "").trim();
+            const answer = String(row[1] || "").trim();
 
             if (!word || !answer) return null;
 
@@ -89,9 +91,11 @@ export default function Import() {
           })
           .filter((card): card is InsertFlashcard => card !== null);
 
+        console.log(`解析出 ${flashcards.length} 張卡片`);
         setPreviewData(flashcards);
         setIsProcessing(false);
       } catch (error) {
+        console.error("Excel解析錯誤:", error);
         toast({
           title: "檔案格式錯誤",
           description: "無法讀取Excel檔案，請確認檔案格式正確",
