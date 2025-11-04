@@ -1,7 +1,7 @@
 import type { Express } from "express";
 import { createServer, type Server } from "http";
 import { storage } from "./storage";
-import { insertFlashcardSchema, insertWrongAnswerSchema } from "@shared/schema";
+import { insertFlashcardSchema, insertWrongAnswerSchema, insertDeckSchema } from "@shared/schema";
 import { z } from "zod";
 import { db } from "./db";
 import { flashcards, wrongAnswers } from "@shared/schema";
@@ -23,6 +23,58 @@ export async function registerRoutes(app: Express): Promise<Server> {
       res.status(500).json({ message: "Failed to fetch user" });
     }
   });
+
+  // ===== DECK ROUTES =====
+  
+  // Get all decks for current user
+  app.get("/api/decks", isAuthenticated, async (req: any, res) => {
+    try {
+      const userId = req.user.claims.sub;
+      const allDecks = await storage.getAllDecks(userId);
+      res.json(allDecks);
+    } catch (error) {
+      res.status(500).json({ error: "Failed to fetch decks" });
+    }
+  });
+
+  // Create a new deck
+  app.post("/api/decks", isAuthenticated, async (req: any, res) => {
+    try {
+      const userId = req.user.claims.sub;
+      const deck = insertDeckSchema.parse(req.body);
+      const created = await storage.createDeck(deck, userId);
+      res.json(created);
+    } catch (error) {
+      if (error instanceof z.ZodError) {
+        return res.status(400).json({ error: "Invalid deck data", details: error.errors });
+      }
+      res.status(500).json({ error: "Failed to create deck" });
+    }
+  });
+
+  // Delete a deck
+  app.delete("/api/decks/:id", isAuthenticated, async (req: any, res) => {
+    try {
+      const userId = req.user.claims.sub;
+      await storage.deleteDeck(req.params.id, userId);
+      res.json({ success: true });
+    } catch (error) {
+      res.status(500).json({ error: "Failed to delete deck" });
+    }
+  });
+
+  // Get flashcards by deck
+  app.get("/api/decks/:id/flashcards", isAuthenticated, async (req: any, res) => {
+    try {
+      const userId = req.user.claims.sub;
+      const cards = await storage.getFlashcardsByDeck(req.params.id, userId);
+      res.json(cards);
+    } catch (error) {
+      res.status(500).json({ error: "Failed to fetch flashcards" });
+    }
+  });
+
+  // ===== FLASHCARD ROUTES =====
 
   // Get all flashcards for current user
   app.get("/api/flashcards", isAuthenticated, async (req: any, res) => {
