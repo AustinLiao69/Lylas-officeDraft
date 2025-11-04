@@ -49,13 +49,17 @@ export async function registerRoutes(app: Express): Promise<Server> {
         return res.status(400).json({ error: "No flashcards to import" });
       }
 
+      console.log(`Importing ${flashcardList.length} flashcards for user ${userId}`);
       const created = await storage.createFlashcards(flashcardList, userId);
+      console.log(`Successfully imported ${created.length} flashcards`);
       res.json({ success: true, count: created.length, flashcards: created });
     } catch (error) {
+      console.error("Error importing flashcards:", error);
       if (error instanceof z.ZodError) {
+        console.error("Zod validation errors:", error.errors);
         return res.status(400).json({ error: "Invalid flashcard data", details: error.errors });
       }
-      res.status(500).json({ error: "Failed to import flashcards" });
+      res.status(500).json({ error: "Failed to import flashcards", message: error instanceof Error ? error.message : "Unknown error" });
     }
   });
 
