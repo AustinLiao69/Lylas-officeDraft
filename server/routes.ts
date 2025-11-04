@@ -5,22 +5,40 @@ import { insertFlashcardSchema, insertWrongAnswerSchema } from "@shared/schema";
 import { z } from "zod";
 import { db } from "./db";
 import { flashcards, wrongAnswers } from "@shared/schema";
-import { eq } from "drizzle-orm";
+import { eq, and } from "drizzle-orm";
+import { setupAuth, isAuthenticated } from "./replitAuth";
 
 export async function registerRoutes(app: Express): Promise<Server> {
-  // Get all flashcards
-  app.get("/api/flashcards", async (_req, res) => {
+  // Setup authentication
+  await setupAuth(app);
+
+  // Auth endpoint - get current user
+  app.get("/api/auth/user", isAuthenticated, async (req: any, res) => {
     try {
-      const allFlashcards = await storage.getAllFlashcards();
+      const userId = req.user.claims.sub;
+      const user = await storage.getUser(userId);
+      res.json(user);
+    } catch (error) {
+      console.error("Error fetching user:", error);
+      res.status(500).json({ message: "Failed to fetch user" });
+    }
+  });
+
+  // Get all flashcards for current user
+  app.get("/api/flashcards", isAuthenticated, async (req: any, res) => {
+    try {
+      const userId = req.user.claims.sub;
+      const allFlashcards = await storage.getAllFlashcards(userId);
       res.json(allFlashcards);
     } catch (error) {
       res.status(500).json({ error: "Failed to fetch flashcards" });
     }
   });
 
-  // Import flashcards from Excel (batch create)
-  app.post("/api/flashcards/import", async (req, res) => {
+  // Import flashcards from Excel (batch create) for current user
+  app.post("/api/flashcards/import", isAuthenticated, async (req: any, res) => {
     try {
+      const userId = req.user.claims.sub;
       const schema = z.object({
         flashcards: z.array(insertFlashcardSchema),
       });
@@ -31,7 +49,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
         return res.status(400).json({ error: "No flashcards to import" });
       }
 
-      const created = await storage.createFlashcards(flashcardList);
+      const created = await storage.createFlashcards(flashcardList, userId);
       res.json({ success: true, count: created.length, flashcards: created });
     } catch (error) {
       if (error instanceof z.ZodError) {
@@ -41,9 +59,21 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
-  // Get all wrong answers with flashcard details
-  app.get("/api/wrong-answers", async (_req, res) => {
+  // Delete all flashcards for current user
+  app.delete("/api/flashcards", isAuthenticated, async (req: any, res) => {
     try {
+      const userId = req.user.claims.sub;
+      await storage.deleteAllFlashcards(userId);
+      res.json({ success: true });
+    } catch (error) {
+      res.status(500).json({ error: "Failed to delete flashcards" });
+    }
+  });
+
+  // Get all wrong answers with flashcard details for current user
+  app.get("/api/wrong-answers", isAuthenticated, async (req: any, res) => {
+    try {
+      const userId = req.user.claims.sub;
       const allWrongAnswers = await db
         .select({
           id: wrongAnswers.id,
@@ -53,6 +83,12 @@ export async function registerRoutes(app: Express): Promise<Server> {
         })
         .from(wrongAnswers)
         .innerJoin(flashcards, eq(wrongAnswers.flashcardId, flashcards.id))
+        .where(
+          and(
+            eq(wrongAnswers.userId, userId),
+            eq(flashcards.userId, userId)
+          )
+        )
         .orderBy(wrongAnswers.markedAt);
 
       res.json(allWrongAnswers);
@@ -61,18 +97,19 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
-  // Mark a flashcard as wrong
-  app.post("/api/wrong-answers", async (req, res) => {
+  // Mark a flashcard as wrong for current user
+  app.post("/api/wrong-answers", isAuthenticated, async (req: any, res) => {
     try {
+      const userId = req.user.claims.sub;
       const validated = insertWrongAnswerSchema.parse(req.body);
 
-      // Check if flashcard exists
-      const flashcard = await storage.getFlashcard(validated.flashcardId);
+      // Check if flashcard exists and belongs to user
+      const flashcard = await storage.getFlashcard(validated.flashcardId, userId);
       if (!flashcard) {
         return res.status(404).json({ error: "Flashcard not found" });
       }
 
-      const wrongAnswer = await storage.createWrongAnswer(validated);
+      const wrongAnswer = await storage.createWrongAnswer(validated, userId);
       res.json(wrongAnswer);
     } catch (error) {
       if (error instanceof z.ZodError) {
@@ -82,10 +119,11 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
-  // Clear all wrong answers
-  app.delete("/api/wrong-answers", async (_req, res) => {
+  // Clear all wrong answers for current user
+  app.delete("/api/wrong-answers", isAuthenticated, async (req: any, res) => {
     try {
-      await storage.deleteAllWrongAnswers();
+      const userId = req.user.claims.sub;
+      await storage.deleteAllWrongAnswers(userId);
       res.json({ success: true });
     } catch (error) {
       res.status(500).json({ error: "Failed to clear wrong answers" });

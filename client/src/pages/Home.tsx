@@ -1,16 +1,73 @@
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useMutation } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
-import { BookOpen, Upload, Sparkles } from "lucide-react";
+import { BookOpen, Upload, Sparkles, LogOut, Trash2, Brain } from "lucide-react";
 import { Link } from "wouter";
 import { type Flashcard } from "@shared/schema";
+import { useAuth } from "@/hooks/useAuth";
+import { useToast } from "@/hooks/use-toast";
+import { queryClient, apiRequest } from "@/lib/queryClient";
+import { isUnauthorizedError } from "@/lib/authUtils";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+  AlertDialogTrigger,
+} from "@/components/ui/alert-dialog";
 
 export default function Home() {
+  const { user } = useAuth();
+  const { toast } = useToast();
+
   const { data: flashcards, isLoading } = useQuery<Flashcard[]>({
     queryKey: ["/api/flashcards"],
   });
 
+  const { data: wrongAnswersData } = useQuery<any[]>({
+    queryKey: ["/api/wrong-answers"],
+  });
+
+  const deleteAllMutation = useMutation({
+    mutationFn: async () => {
+      await apiRequest("/api/flashcards", {
+        method: "DELETE",
+      });
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/flashcards"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/wrong-answers"] });
+      toast({
+        title: "成功",
+        description: "已清除所有卡片",
+      });
+    },
+    onError: (error) => {
+      if (isUnauthorizedError(error as Error)) {
+        toast({
+          title: "未授權",
+          description: "您已登出，正在重新登入...",
+          variant: "destructive",
+        });
+        setTimeout(() => {
+          window.location.href = "/api/login";
+        }, 500);
+        return;
+      }
+      toast({
+        title: "錯誤",
+        description: "清除卡片失敗",
+        variant: "destructive",
+      });
+    },
+  });
+
   const cardCount = flashcards?.length || 0;
+  const wrongCount = wrongAnswersData?.length || 0;
 
   if (isLoading) {
     return (
@@ -22,15 +79,40 @@ export default function Home() {
 
   return (
     <div className="min-h-screen bg-background">
+      {/* Header with user info and logout */}
+      <div className="border-b">
+        <div className="max-w-4xl mx-auto px-4 py-4 flex justify-between items-center">
+          <div>
+            <h1 className="text-xl font-bold">Maliyaw</h1>
+            <p className="text-sm text-muted-foreground">一天一點 自我改變</p>
+          </div>
+          <div className="flex items-center gap-4">
+            {user && (
+              <div className="text-right">
+                <p className="text-sm font-medium">{user.email || "使用者"}</p>
+              </div>
+            )}
+            <Button
+              variant="outline"
+              onClick={() => window.location.href = "/api/logout"}
+              data-testid="button-logout"
+            >
+              <LogOut className="w-4 h-4 mr-2" />
+              登出
+            </Button>
+          </div>
+        </div>
+      </div>
+
       <div className="max-w-4xl mx-auto px-4 py-16">
         <div className="text-center space-y-8">
           <div className="space-y-4">
             <div className="flex items-center justify-center">
               <Sparkles className="w-12 h-12 text-primary" />
             </div>
-            <h1 className="text-4xl md:text-5xl font-bold text-foreground">
-              單字卡學習
-            </h1>
+            <h2 className="text-4xl md:text-5xl font-bold text-foreground">
+              開始學習
+            </h2>
             <p className="text-lg text-muted-foreground max-w-2xl mx-auto">
               透過翻卡學習，有效記憶單字。支援Excel批次匯入和錯題追蹤功能。
             </p>
@@ -46,6 +128,11 @@ export default function Home() {
                   <p className="text-3xl font-bold text-foreground" data-testid="text-card-count">
                     {cardCount} 張卡片
                   </p>
+                  {wrongCount > 0 && (
+                    <p className="text-sm text-destructive">
+                      {wrongCount} 題答錯
+                    </p>
+                  )}
                 </div>
 
                 <div className="space-y-3">
@@ -55,6 +142,20 @@ export default function Home() {
                       開始學習
                     </Button>
                   </Link>
+
+                  {wrongCount > 0 && (
+                    <Link href="/study/wrong">
+                      <Button
+                        variant="secondary"
+                        size="lg"
+                        className="w-full"
+                        data-testid="button-study-wrong"
+                      >
+                        <Brain className="w-5 h-5 mr-2" />
+                        練習錯題 ({wrongCount})
+                      </Button>
+                    </Link>
+                  )}
 
                   <Link href="/import">
                     <Button
@@ -67,6 +168,37 @@ export default function Home() {
                       匯入更多卡片
                     </Button>
                   </Link>
+
+                  <AlertDialog>
+                    <AlertDialogTrigger asChild>
+                      <Button
+                        variant="outline"
+                        size="lg"
+                        className="w-full text-destructive hover:text-destructive"
+                        data-testid="button-delete-all"
+                      >
+                        <Trash2 className="w-5 h-5 mr-2" />
+                        清除所有卡片
+                      </Button>
+                    </AlertDialogTrigger>
+                    <AlertDialogContent>
+                      <AlertDialogHeader>
+                        <AlertDialogTitle>確定要清除所有卡片嗎？</AlertDialogTitle>
+                        <AlertDialogDescription>
+                          此操作將刪除所有 {cardCount} 張卡片和相關的答錯記錄，且無法復原。
+                        </AlertDialogDescription>
+                      </AlertDialogHeader>
+                      <AlertDialogFooter>
+                        <AlertDialogCancel>取消</AlertDialogCancel>
+                        <AlertDialogAction
+                          onClick={() => deleteAllMutation.mutate()}
+                          data-testid="button-confirm-delete"
+                        >
+                          確定刪除
+                        </AlertDialogAction>
+                      </AlertDialogFooter>
+                    </AlertDialogContent>
+                  </AlertDialog>
                 </div>
               </CardContent>
             </Card>

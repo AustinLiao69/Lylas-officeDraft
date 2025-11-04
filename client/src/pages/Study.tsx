@@ -1,15 +1,16 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { FlashCard } from "@/components/FlashCard";
 import { ProgressBar } from "@/components/ProgressBar";
 import { WrongAnswersPanel } from "@/components/WrongAnswersPanel";
-import { CheckCircle2, XCircle, ArrowRight, Home, RotateCcw } from "lucide-react";
+import { CheckCircle2, XCircle, ArrowRight, Home, RotateCcw, Brain } from "lucide-react";
 import { Link, useLocation } from "wouter";
-import { type Flashcard, type WrongAnswer } from "@shared/schema";
+import { type Flashcard } from "@shared/schema";
 import { apiRequest } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
+import { isUnauthorizedError } from "@/lib/authUtils";
 
 interface WrongAnswerWithCard {
   id: string;
@@ -19,13 +20,16 @@ interface WrongAnswerWithCard {
 }
 
 export default function Study() {
-  const [, setLocation] = useLocation();
+  const [location, setLocation] = useLocation();
   const [currentIndex, setCurrentIndex] = useState(0);
   const [shuffledCards, setShuffledCards] = useState<Flashcard[]>([]);
   const [sessionWrongCount, setSessionWrongCount] = useState(0);
   const [isSessionComplete, setIsSessionComplete] = useState(false);
+  const flashCardRef = useRef<{ resetFlip: () => void }>(null);
   const queryClient = useQueryClient();
   const { toast } = useToast();
+
+  const isWrongMode = location === "/study/wrong";
 
   const { data: flashcards, isLoading } = useQuery<Flashcard[]>({
     queryKey: ["/api/flashcards"],
@@ -37,16 +41,34 @@ export default function Study() {
 
   const markWrongMutation = useMutation({
     mutationFn: async (flashcardId: string) => {
-      return await apiRequest("POST", "/api/wrong-answers", { flashcardId });
+      return await apiRequest("/api/wrong-answers", {
+        method: "POST",
+        body: JSON.stringify({ flashcardId }),
+        headers: { "Content-Type": "application/json" },
+      });
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["/api/wrong-answers"] });
+    },
+    onError: (error) => {
+      if (isUnauthorizedError(error as Error)) {
+        toast({
+          title: "未授權",
+          description: "您已登出，正在重新登入...",
+          variant: "destructive",
+        });
+        setTimeout(() => {
+          window.location.href = "/api/login";
+        }, 500);
+      }
     },
   });
 
   const clearWrongAnswersMutation = useMutation({
     mutationFn: async () => {
-      return await apiRequest("DELETE", "/api/wrong-answers", {});
+      return await apiRequest("/api/wrong-answers", {
+        method: "DELETE",
+      });
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["/api/wrong-answers"] });
@@ -55,16 +77,40 @@ export default function Study() {
         description: "所有答錯記錄已清除",
       });
     },
+    onError: (error) => {
+      if (isUnauthorizedError(error as Error)) {
+        toast({
+          title: "未授權",
+          description: "您已登出，正在重新登入...",
+          variant: "destructive",
+        });
+        setTimeout(() => {
+          window.location.href = "/api/login";
+        }, 500);
+      }
+    },
   });
 
   useEffect(() => {
-    if (flashcards && flashcards.length > 0) {
-      const shuffled = [...flashcards].sort(() => Math.random() - 0.5);
-      setShuffledCards(shuffled);
-      setCurrentIndex(0);
-      setIsSessionComplete(false);
+    if (isWrongMode) {
+      // Wrong mode: only show wrong answers
+      if (wrongAnswers.length > 0) {
+        const wrongCards = wrongAnswers.map((wa) => wa.flashcard);
+        const shuffled = [...wrongCards].sort(() => Math.random() - 0.5);
+        setShuffledCards(shuffled);
+        setCurrentIndex(0);
+        setIsSessionComplete(false);
+      }
+    } else {
+      // Normal mode: show all flashcards
+      if (flashcards && flashcards.length > 0) {
+        const shuffled = [...flashcards].sort(() => Math.random() - 0.5);
+        setShuffledCards(shuffled);
+        setCurrentIndex(0);
+        setIsSessionComplete(false);
+      }
     }
-  }, [flashcards]);
+  }, [flashcards, wrongAnswers, isWrongMode]);
 
   if (isLoading) {
     return (
@@ -74,7 +120,24 @@ export default function Study() {
     );
   }
 
-  if (!flashcards || flashcards.length === 0) {
+  if (isWrongMode && wrongAnswers.length === 0) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-background">
+        <Card className="max-w-md">
+          <CardContent className="p-8 text-center space-y-4">
+            <CheckCircle2 className="w-16 h-16 mx-auto text-primary" />
+            <p className="text-lg font-medium">太棒了！沒有答錯的題目</p>
+            <p className="text-muted-foreground">繼續保持</p>
+            <Link href="/">
+              <Button data-testid="button-home">返回首頁</Button>
+            </Link>
+          </CardContent>
+        </Card>
+      </div>
+    );
+  }
+
+  if (!isWrongMode && (!flashcards || flashcards.length === 0)) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-background">
         <Card className="max-w-md">
@@ -102,28 +165,62 @@ export default function Study() {
   const completedCount = currentIndex;
 
   const handleCorrect = () => {
-    if (currentIndex < totalCards - 1) {
-      setCurrentIndex(currentIndex + 1);
-    } else {
-      setIsSessionComplete(true);
+    // Reset flip before moving to next card
+    if (flashCardRef.current) {
+      flashCardRef.current.resetFlip();
     }
+    
+    setTimeout(() => {
+      if (currentIndex < totalCards - 1) {
+        setCurrentIndex(currentIndex + 1);
+      } else {
+        setIsSessionComplete(true);
+      }
+    }, 300);
   };
 
   const handleWrong = () => {
-    if (currentCard) {
+    if (currentCard && !isWrongMode) {
       markWrongMutation.mutate(currentCard.id);
       setSessionWrongCount(sessionWrongCount + 1);
     }
-    if (currentIndex < totalCards - 1) {
-      setCurrentIndex(currentIndex + 1);
-    } else {
-      setIsSessionComplete(true);
+    
+    // Reset flip before moving to next card
+    if (flashCardRef.current) {
+      flashCardRef.current.resetFlip();
     }
+    
+    setTimeout(() => {
+      if (currentIndex < totalCards - 1) {
+        setCurrentIndex(currentIndex + 1);
+      } else {
+        setIsSessionComplete(true);
+      }
+    }, 300);
+  };
+
+  const handleSkip = () => {
+    // Reset flip before moving to next card
+    if (flashCardRef.current) {
+      flashCardRef.current.resetFlip();
+    }
+    
+    setTimeout(() => {
+      if (currentIndex < totalCards - 1) {
+        setCurrentIndex(currentIndex + 1);
+      }
+    }, 300);
   };
 
   const handleRestart = () => {
-    const shuffled = [...flashcards].sort(() => Math.random() - 0.5);
-    setShuffledCards(shuffled);
+    if (isWrongMode) {
+      const wrongCards = wrongAnswers.map((wa) => wa.flashcard);
+      const shuffled = [...wrongCards].sort(() => Math.random() - 0.5);
+      setShuffledCards(shuffled);
+    } else {
+      const shuffled = [...(flashcards || [])].sort(() => Math.random() - 0.5);
+      setShuffledCards(shuffled);
+    }
     setCurrentIndex(0);
     setSessionWrongCount(0);
     setIsSessionComplete(false);
@@ -158,7 +255,9 @@ export default function Study() {
                 <CheckCircle2 className="w-20 h-20 text-primary" />
               </div>
               <h1 className="text-4xl font-bold text-foreground">學習完成！</h1>
-              <p className="text-lg text-muted-foreground">恭喜完成這回合的學習</p>
+              <p className="text-lg text-muted-foreground">
+                {isWrongMode ? "恭喜完成錯題複習" : "恭喜完成這回合的學習"}
+              </p>
             </div>
 
             <Card>
@@ -182,7 +281,7 @@ export default function Study() {
                   </div>
                 </div>
 
-                {sessionWrongCount > 0 && (
+                {sessionWrongCount > 0 && !isWrongMode && (
                   <div className="p-4 bg-destructive/10 rounded-lg">
                     <p className="text-sm text-destructive font-medium">
                       本次答錯 {sessionWrongCount} 題，可以在答錯題目列表中重新學習
@@ -201,7 +300,7 @@ export default function Study() {
                     重新開始學習
                   </Button>
 
-                  {wrongAnswers.length > 0 && (
+                  {!isWrongMode && wrongAnswers.length > 0 && (
                     <div className="flex justify-center">
                       <WrongAnswersPanel
                         wrongAnswers={wrongAnswers}
@@ -244,7 +343,14 @@ export default function Study() {
               </Button>
             </Link>
 
-            {wrongAnswers.length > 0 && (
+            {isWrongMode && (
+              <div className="flex items-center gap-2 px-4 py-2 bg-destructive/10 rounded-lg">
+                <Brain className="w-4 h-4 text-destructive" />
+                <span className="text-sm font-medium text-destructive">錯題練習模式</span>
+              </div>
+            )}
+
+            {!isWrongMode && wrongAnswers.length > 0 && (
               <WrongAnswersPanel
                 wrongAnswers={wrongAnswers}
                 onClearAll={() => clearWrongAnswersMutation.mutate()}
@@ -254,6 +360,7 @@ export default function Study() {
           </div>
 
           <FlashCard
+            ref={flashCardRef}
             flashcard={currentCard}
             showHint={currentIndex === 0}
           />
@@ -282,7 +389,7 @@ export default function Study() {
 
             {currentIndex < totalCards - 1 && (
               <Button
-                onClick={() => setCurrentIndex(currentIndex + 1)}
+                onClick={handleSkip}
                 variant="outline"
                 size="lg"
                 data-testid="button-skip"

@@ -14,6 +14,7 @@ import { Link, useLocation } from "wouter";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { apiRequest } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
+import { isUnauthorizedError } from "@/lib/authUtils";
 import * as XLSX from "xlsx";
 import { type InsertFlashcard } from "@shared/schema";
 
@@ -28,7 +29,11 @@ export default function Import() {
 
   const importMutation = useMutation({
     mutationFn: async (flashcards: InsertFlashcard[]) => {
-      return await apiRequest("POST", "/api/flashcards/import", { flashcards });
+      return await apiRequest("/api/flashcards/import", {
+        method: "POST",
+        body: JSON.stringify({ flashcards }),
+        headers: { "Content-Type": "application/json" },
+      });
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["/api/flashcards"] });
@@ -38,7 +43,18 @@ export default function Import() {
       });
       setLocation("/");
     },
-    onError: () => {
+    onError: (error) => {
+      if (isUnauthorizedError(error as Error)) {
+        toast({
+          title: "未授權",
+          description: "您已登出，正在重新登入...",
+          variant: "destructive",
+        });
+        setTimeout(() => {
+          window.location.href = "/api/login";
+        }, 500);
+        return;
+      }
       toast({
         title: "匯入失敗",
         description: "處理檔案時發生錯誤，請檢查檔案格式",
