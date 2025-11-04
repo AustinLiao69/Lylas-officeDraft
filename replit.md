@@ -1,116 +1,129 @@
-# Flashcard Learning Application
+# 單字卡學習應用程式 (Flashcard Learning App)
 
-## Overview
+## 專案概述
 
-A bilingual (Chinese/English) flashcard learning application designed for efficient vocabulary memorization. The app supports random card drawing, flip-to-reveal functionality, wrong answer tracking, and bulk Excel import capabilities. Built with a focus on clarity and distraction-free learning experiences, it follows Material Design 3 principles optimized for card-based interfaces.
+這是一個基於Node.js、Express和React的全功能單字卡學習應用程式，支援隨機抽卡、卡片翻面、答錯記錄和Excel批次匯入功能。
 
-## User Preferences
+**建立日期**: 2025年11月4日
+**技術架構**: Node.js + Express + React + PostgreSQL + Drizzle ORM
 
-Preferred communication style: Simple, everyday language.
+## MVP功能
 
-## System Architecture
+✅ **隨機抽卡**: 每次學習時會隨機打亂卡片順序
+✅ **翻面答案**: 點擊卡片可看到3D翻轉動畫並查看答案
+✅ **答錯記錄**: 可標記答錯的題目並儲存到資料庫
+✅ **Excel批次匯入**: 上傳Excel檔案批次匯入單字和答案
+✅ **進度追蹤**: 顯示學習進度和答錯題目數量
+✅ **學習統計**: 完成後顯示總卡片數和正確率
 
-### Frontend Architecture
+## 專案結構
 
-**Framework**: React 18 with TypeScript
-- **Routing**: Wouter (lightweight client-side routing)
-- **State Management**: TanStack Query (React Query) v5 for server state
-- **UI Framework**: Shadcn/ui components built on Radix UI primitives
-- **Styling**: Tailwind CSS with custom design tokens
-- **Animations**: Framer Motion for card flip animations
+### 前端 (Client)
+- `client/src/pages/Home.tsx` - 首頁，顯示卡片數量和開始學習按鈕
+- `client/src/pages/Study.tsx` - 學習頁面，包含卡片翻面、答題和進度追蹤
+- `client/src/pages/Import.tsx` - Excel匯入頁面，支援拖放和預覽
+- `client/src/components/FlashCard.tsx` - 3D翻轉卡片組件
+- `client/src/components/ProgressBar.tsx` - 進度條組件
+- `client/src/components/WrongAnswersPanel.tsx` - 答錯題目側邊欄
 
-**Design System**:
-- Based on Material Design 3 principles adapted for learning applications
-- Typography: Inter for body text, JetBrains Mono for stats/counters
-- Custom CSS variables for theming (light mode focus)
-- Responsive breakpoints with mobile-first approach
-- Card-centric layout with max-width constraints (max-w-4xl, max-w-2xl)
+### 後端 (Server)
+- `server/routes.ts` - API路由定義
+- `server/storage.ts` - 資料存取層 (Storage Interface)
+- `server/db.ts` - 資料庫連接設定
 
-**Key Pages**:
-- Home (`/`): Landing page displaying card count and navigation
-- Study (`/study`): Main learning interface with card flipping and progress tracking
-- Import (`/import`): Excel file upload and preview interface
+### 資料模型 (Shared)
+- `shared/schema.ts` - Drizzle ORM資料表定義和類型
 
-**Component Architecture**:
-- Reusable UI components in `client/src/components/ui/` (Shadcn/ui)
-- Feature components: FlashCard, ProgressBar, WrongAnswersPanel
-- Atomic design with composition patterns using Radix slots
+## 資料庫架構
 
-### Backend Architecture
+### flashcards 表
+- `id` (varchar UUID) - 主鍵
+- `word` (text) - 單字/問題
+- `answer` (text) - 答案/翻譯
 
-**Framework**: Express.js with TypeScript
-- **Runtime**: Node.js with ES modules
-- **API Style**: RESTful JSON endpoints
-- **Development**: Vite middleware integration for HMR
-- **Build**: esbuild for production bundling
+### wrong_answers 表
+- `id` (varchar UUID) - 主鍵
+- `flashcard_id` (varchar) - 外鍵，關聯到flashcards
+- `marked_at` (timestamp) - 標記時間
 
-**API Endpoints**:
-- `GET /api/flashcards` - Retrieve all flashcards
-- `POST /api/flashcards/import` - Bulk create flashcards from Excel
-- `GET /api/wrong-answers` - Retrieve wrong answers with joined flashcard data
-- `POST /api/wrong-answers` - Mark a flashcard as answered incorrectly
-- `DELETE /api/wrong-answers` - Clear all wrong answer records
+## API端點
 
-**Validation**: Zod schemas for runtime type validation, integrated with Drizzle
+- `GET /api/flashcards` - 獲取所有單字卡
+- `POST /api/flashcards/import` - 批次匯入單字卡
+- `GET /api/wrong-answers` - 獲取所有答錯記錄（包含關聯的單字卡）
+- `POST /api/wrong-answers` - 標記一張卡片為答錯
+- `DELETE /api/wrong-answers` - 清除所有答錯記錄
 
-**Storage Layer**: Abstract `IStorage` interface implemented by `DbStorage` class, enabling future storage backend swaps
+## 使用說明
 
-### Data Storage
+### 匯入單字卡
+1. 準備Excel檔案(.xlsx或.xls)，格式如下：
+   - 欄位A: 單字/問題
+   - 欄位B: 答案/翻譯
+   - 第一列可以是標題列（系統會自動識別）
+2. 從首頁點擊「匯入卡片」
+3. 拖放或選擇Excel檔案
+4. 預覽資料後點擊「確認匯入」
 
-**ORM**: Drizzle ORM with PostgreSQL dialect
-- Type-safe queries with full TypeScript inference
-- Schema-first approach with `drizzle-zod` integration
-- Migration support via `drizzle-kit`
+### 開始學習
+1. 從首頁點擊「開始學習」
+2. 點擊卡片翻面查看答案
+3. 選擇「答對了」或「答錯了」
+4. 完成所有卡片後查看統計結果
 
-**Database Schema**:
+### 複習答錯題目
+- 在學習過程中或完成後，點擊「答錯題目」按鈕
+- 查看所有標記為答錯的卡片
+- 可以點擊卡片重新學習
 
-**flashcards** table:
-- `id`: UUID primary key (auto-generated)
-- `word`: Text field for the question/front of card
-- `answer`: Text field for the answer/back of card
+## 技術特色
 
-**wrong_answers** table:
-- `id`: UUID primary key (auto-generated)
-- `flashcard_id`: Foreign key reference to flashcards
-- `marked_at`: Timestamp with default to current time
+### 前端
+- **React + TypeScript**: 類型安全的組件開發
+- **TanStack Query**: 高效的資料獲取和快取管理
+- **Framer Motion**: 流暢的3D卡片翻轉動畫
+- **Shadcn UI**: 精美的UI組件庫
+- **XLSX (SheetJS)**: 前端Excel檔案解析
 
-**Design Decisions**:
-- Simple relational model focused on learning workflow
-- UUID primary keys for distributed system compatibility
-- Foreign key constraints ensure referential integrity
-- Timestamps track when mistakes were made for future analytics
+### 後端
+- **Express**: 輕量級Web框架
+- **Drizzle ORM**: 類型安全的ORM
+- **PostgreSQL (Neon)**: 可靠的關聯式資料庫
+- **Zod**: 資料驗證
 
-**Connection**: Neon serverless PostgreSQL adapter with WebSocket support for edge/serverless deployments
+### 設計系統
+- 遵循Material Design 3原則
+- 使用Inter字體確保中英文可讀性
+- 響應式設計，支援桌面和移動裝置
+- 深色/淺色模式支援（基礎配置已完成）
 
-### External Dependencies
+## 開發指令
 
-**Database**:
-- **Neon Serverless PostgreSQL**: Cloud-hosted PostgreSQL with serverless driver
-- Environment variable: `DATABASE_URL` (required)
+- `npm run dev` - 啟動開發伺服器
+- `npm run db:push` - 推送資料庫架構變更
 
-**Third-Party Libraries**:
-- **XLSX** (SheetJS): Client-side Excel file parsing for flashcard import
-- **Radix UI**: Headless component primitives (18+ components)
-- **Framer Motion**: Animation library for card flip effects
-- **TanStack Query**: Async state management and caching
-- **Wouter**: Minimal routing solution (~1.2KB)
+## 測試狀態
 
-**UI Component Library**:
-- **Shadcn/ui**: Copy-paste component collection (not a package dependency)
-- Configured via `components.json` with New York style variant
-- Aliases: `@/components`, `@/lib`, `@/hooks`
+✅ 所有MVP功能已通過端到端測試
+✅ 用戶旅程驗證完成（匯入→學習→答錯記錄→複習）
+✅ 所有API端點正常運作
 
-**Build Tools**:
-- **Vite**: Development server and build tool with React plugin
-- **esbuild**: Production bundling for server code
-- **TypeScript**: Type checking across full stack
-- **Tailwind CSS**: Utility-first styling with PostCSS
+## 未來改進建議
 
-**Development Tools** (Replit-specific):
-- `@replit/vite-plugin-runtime-error-modal`: Error overlay
-- `@replit/vite-plugin-cartographer`: Development mapping
-- `@replit/vite-plugin-dev-banner`: Development banner
+1. **間隔重複演算法**: 實作Spaced Repetition System (SRS)
+2. **卡片分組**: 支援多個卡片組和分類管理
+3. **學習統計圖表**: 視覺化學習進度和成效
+4. **多媒體支援**: 在卡片中加入圖片和音效
+5. **匯出功能**: 將學習記錄和答錯題目匯出為Excel
+6. **用戶帳號系統**: 多用戶支援和雲端同步
 
-**Design Assets**:
-- Google Fonts CDN: Inter and JetBrains Mono font families
-- Preconnect optimization for fonts.googleapis.com
+## 已知問題
+
+無重大問題。應用程式運行穩定，所有核心功能正常。
+
+## 注意事項
+
+- 資料儲存在PostgreSQL資料庫中，不會在重新整理後遺失
+- Excel匯入在前端完成解析，無需後端處理檔案上傳
+- 卡片會在每次開始學習時重新隨機排序
+- 答錯記錄會永久保存直到手動清除
