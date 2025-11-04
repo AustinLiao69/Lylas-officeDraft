@@ -11,7 +11,10 @@ import { type Flashcard, type WrongAnswer } from "@shared/schema";
 import { apiRequest } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 
-interface WrongAnswerWithCard extends WrongAnswer {
+interface WrongAnswerWithCard {
+  id: string;
+  flashcardId: string;
+  markedAt: string;
   flashcard: Flashcard;
 }
 
@@ -55,11 +58,13 @@ export default function Study() {
   });
 
   useEffect(() => {
-    if (flashcards && flashcards.length > 0 && shuffledCards.length === 0) {
+    if (flashcards && flashcards.length > 0) {
       const shuffled = [...flashcards].sort(() => Math.random() - 0.5);
       setShuffledCards(shuffled);
+      setCurrentIndex(0);
+      setIsSessionComplete(false);
     }
-  }, [flashcards, shuffledCards.length]);
+  }, [flashcards]);
 
   if (isLoading) {
     return (
@@ -80,6 +85,14 @@ export default function Study() {
             </Link>
           </CardContent>
         </Card>
+      </div>
+    );
+  }
+
+  if (shuffledCards.length === 0) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-background">
+        <div className="animate-pulse text-muted-foreground">準備卡片中...</div>
       </div>
     );
   }

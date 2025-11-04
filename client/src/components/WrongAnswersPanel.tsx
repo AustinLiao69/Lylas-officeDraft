@@ -13,8 +13,9 @@ import { type Flashcard } from "@shared/schema";
 
 interface WrongAnswerWithCard {
   id: string;
+  flashcardId: string;
+  markedAt: string;
   flashcard: Flashcard;
-  markedAt: Date;
 }
 
 interface WrongAnswersPanelProps {
