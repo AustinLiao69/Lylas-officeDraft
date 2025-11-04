@@ -29,11 +29,8 @@ export default function Import() {
 
   const importMutation = useMutation({
     mutationFn: async (flashcards: InsertFlashcard[]) => {
-      return await apiRequest("/api/flashcards/import", {
-        method: "POST",
-        body: JSON.stringify({ flashcards }),
-        headers: { "Content-Type": "application/json" },
-      });
+      const res = await apiRequest("POST", "/api/flashcards/import", { flashcards });
+      return await res.json();
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["/api/flashcards"] });
