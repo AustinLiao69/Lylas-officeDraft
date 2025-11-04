@@ -66,12 +66,17 @@ export default function Study() {
 
   const deleteWrongAnswerMutation = useMutation({
     mutationFn: async (flashcardId: string) => {
-      return await apiRequest("DELETE", `/api/wrong-answers/${flashcardId}`);
+      console.log('[Study] Calling DELETE /api/wrong-answers/' + flashcardId);
+      const result = await apiRequest("DELETE", `/api/wrong-answers/${flashcardId}`);
+      console.log('[Study] DELETE success:', result);
+      return result;
     },
     onSuccess: () => {
+      console.log('[Study] Wrong answer deleted successfully, invalidating queries');
       queryClient.invalidateQueries({ queryKey: ["/api/wrong-answers"] });
     },
     onError: (error) => {
+      console.error('[Study] Failed to delete wrong answer:', error);
       if (isUnauthorizedError(error as Error)) {
         toast({
           title: "未授權",
@@ -221,6 +226,7 @@ export default function Study() {
   const handleCorrect = () => {
     // If in wrong mode and user got it correct, remove from wrong answers
     if (isWrongMode && currentCard) {
+      console.log('[Study] Deleting wrong answer for flashcard:', currentCard.id);
       deleteWrongAnswerMutation.mutate(currentCard.id);
     }
     

@@ -179,9 +179,13 @@ export async function registerRoutes(app: Express): Promise<Server> {
   app.delete("/api/wrong-answers/:flashcardId", isAuthenticated, async (req: any, res) => {
     try {
       const userId = req.user.claims.sub;
-      await storage.deleteWrongAnswer(req.params.flashcardId, userId);
+      const flashcardId = req.params.flashcardId;
+      console.log(`[DELETE wrong-answer] Deleting wrong answer for flashcard ${flashcardId}, user ${userId}`);
+      await storage.deleteWrongAnswer(flashcardId, userId);
+      console.log(`[DELETE wrong-answer] Successfully deleted wrong answer`);
       res.json({ success: true });
     } catch (error) {
+      console.error('[DELETE wrong-answer] Error:', error);
       res.status(500).json({ error: "Failed to delete wrong answer" });
     }
   });
