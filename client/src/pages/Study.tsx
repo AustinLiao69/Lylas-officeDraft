@@ -71,6 +71,18 @@ export default function Study() {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["/api/wrong-answers"] });
     },
+    onError: (error) => {
+      if (isUnauthorizedError(error as Error)) {
+        toast({
+          title: "未授權",
+          description: "您已登出，正在重新登入...",
+          variant: "destructive",
+        });
+        setTimeout(() => {
+          window.location.href = "/api/login";
+        }, 500);
+      }
+    },
   });
 
   const clearWrongAnswersMutation = useMutation({
@@ -107,6 +119,8 @@ export default function Study() {
         setShuffledCards(shuffled);
         setCurrentIndex(0);
         setIsSessionComplete(false);
+      } else {
+        setShuffledCards([]);
       }
     } else {
       // Normal mode: show flashcards (filtered by deck if deckId is present)
@@ -118,10 +132,17 @@ export default function Study() {
           cardsToStudy = flashcards.filter(fc => fc.deckId === deckId);
         }
         
-        const shuffled = [...cardsToStudy].sort(() => Math.random() - 0.5);
-        setShuffledCards(shuffled);
-        setCurrentIndex(0);
-        setIsSessionComplete(false);
+        if (cardsToStudy.length === 0) {
+          // Deck filter resulted in no cards
+          setShuffledCards([]);
+        } else {
+          const shuffled = [...cardsToStudy].sort(() => Math.random() - 0.5);
+          setShuffledCards(shuffled);
+          setCurrentIndex(0);
+          setIsSessionComplete(false);
+        }
+      } else {
+        setShuffledCards([]);
       }
     }
   }, [flashcards, wrongAnswers, isWrongMode, deckId]);
@@ -167,9 +188,28 @@ export default function Study() {
   }
 
   if (shuffledCards.length === 0) {
+    // Check if this is due to deck filter or actual empty state
+    if (isLoading) {
+      return (
+        <div className="min-h-screen flex items-center justify-center bg-background">
+          <div className="animate-pulse text-muted-foreground">準備卡片中...</div>
+        </div>
+      );
+    }
+    
+    // No cards after filtering
     return (
       <div className="min-h-screen flex items-center justify-center bg-background">
-        <div className="animate-pulse text-muted-foreground">準備卡片中...</div>
+        <Card className="max-w-md">
+          <CardContent className="p-8 text-center space-y-4">
+            <p className="text-muted-foreground">
+              {deckId ? "此卡片組沒有任何卡片" : "沒有可用的卡片"}
+            </p>
+            <Link href="/">
+              <Button data-testid="button-home">返回首頁</Button>
+            </Link>
+          </CardContent>
+        </Card>
       </div>
     );
   }
