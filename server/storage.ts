@@ -1,38 +1,67 @@
-import { type User, type InsertUser } from "@shared/schema";
-import { randomUUID } from "crypto";
-
-// modify the interface with any CRUD methods
-// you might need
+import {
+  type Flashcard,
+  type InsertFlashcard,
+  type WrongAnswer,
+  type InsertWrongAnswer,
+  flashcards,
+  wrongAnswers,
+} from "@shared/schema";
+import { db } from "./db";
+import { eq } from "drizzle-orm";
 
 export interface IStorage {
-  getUser(id: string): Promise<User | undefined>;
-  getUserByUsername(username: string): Promise<User | undefined>;
-  createUser(user: InsertUser): Promise<User>;
+  // Flashcards
+  getAllFlashcards(): Promise<Flashcard[]>;
+  getFlashcard(id: string): Promise<Flashcard | undefined>;
+  createFlashcard(flashcard: InsertFlashcard): Promise<Flashcard>;
+  createFlashcards(flashcardList: InsertFlashcard[]): Promise<Flashcard[]>;
+  deleteAllFlashcards(): Promise<void>;
+
+  // Wrong Answers
+  getAllWrongAnswers(): Promise<WrongAnswer[]>;
+  createWrongAnswer(wrongAnswer: InsertWrongAnswer): Promise<WrongAnswer>;
+  deleteAllWrongAnswers(): Promise<void>;
 }
 
-export class MemStorage implements IStorage {
-  private users: Map<string, User>;
-
-  constructor() {
-    this.users = new Map();
+export class DbStorage implements IStorage {
+  // Flashcards
+  async getAllFlashcards(): Promise<Flashcard[]> {
+    return await db.select().from(flashcards);
   }
 
-  async getUser(id: string): Promise<User | undefined> {
-    return this.users.get(id);
+  async getFlashcard(id: string): Promise<Flashcard | undefined> {
+    const result = await db.select().from(flashcards).where(eq(flashcards.id, id));
+    return result[0];
   }
 
-  async getUserByUsername(username: string): Promise<User | undefined> {
-    return Array.from(this.users.values()).find(
-      (user) => user.username === username,
-    );
+  async createFlashcard(flashcard: InsertFlashcard): Promise<Flashcard> {
+    const result = await db.insert(flashcards).values(flashcard).returning();
+    return result[0];
   }
 
-  async createUser(insertUser: InsertUser): Promise<User> {
-    const id = randomUUID();
-    const user: User = { ...insertUser, id };
-    this.users.set(id, user);
-    return user;
+  async createFlashcards(flashcardList: InsertFlashcard[]): Promise<Flashcard[]> {
+    if (flashcardList.length === 0) return [];
+    const result = await db.insert(flashcards).values(flashcardList).returning();
+    return result;
+  }
+
+  async deleteAllFlashcards(): Promise<void> {
+    await db.delete(flashcards);
+  }
+
+  // Wrong Answers
+  async getAllWrongAnswers(): Promise<WrongAnswer[]> {
+    return await db.select().from(wrongAnswers);
+  }
+
+  async createWrongAnswer(wrongAnswer: InsertWrongAnswer): Promise<WrongAnswer> {
+    const result = await db.insert(wrongAnswers).values(wrongAnswer).returning();
+    return result[0];
+  }
+
+  async deleteAllWrongAnswers(): Promise<void> {
+    await db.delete(wrongAnswers);
   }
 }
 
-export const storage = new MemStorage();
+export const storage = new DbStorage();
