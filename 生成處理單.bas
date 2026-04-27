@@ -3,7 +3,7 @@
 '
 ' 【流程說明】
 '   1. 執行 SubmitForm（Alt+F8 → SubmitForm）
-'   2. 跳出檔案選擇視窗，選取一個或多個已填好的問題單 CSV
+'   2. 跳出檔案選擇視窗，選取一個或多個已填好的問題單 xlsx
 '   3. VBA 自動產生處理單號（年+月+日+流水號2碼）
 '   4. 將資料追加到指定 xlsm 活頁簿的指定頁簽（總表）
 '
@@ -25,6 +25,11 @@ Const TARGET_WB_PATH As String = ""
 ' ── 總表所在的頁簽名稱 ──────────────────────────────────────
 ' 範例：問題單總表
 Const TARGET_SHEET_NAME As String = "請填入頁簽名稱"
+
+' ── 問題單 xlsx 內要讀取的頁簽名稱 ─────────────────────────
+' 範例：填寫單、問題單、Sheet1
+' 留空 "" 則自動讀取第一個頁簽
+Const FORM_SHEET_NAME As String = ""
 
 ' ── 開啟檔案選擇視窗時的預設資料夾 ─────────────────────────
 ' 範例：C:\Users\王小明\Desktop\問題單\
@@ -122,13 +127,11 @@ Sub SubmitForm()
             GoTo NextFile
         End If
 
-        ' 解析表單
-        Dim formRows() As String
-        formRows = ReadCSV(fPath)
+        ' 解析表單（xlsx）
         Dim formData As Object
-        Set formData = ParseFormCSV(formRows)
+        Set formData = ParseFormXlsx(fPath)
         If formData Is Nothing Then
-            errorList = errorList & Chr(10) & "  ・無法解析：" & fPath
+            errorList = errorList & Chr(10) & "  ・無法解析（請確認頁簽名稱是否正確）：" & fPath
             GoTo NextFile
         End If
 
@@ -354,7 +357,7 @@ Private Sub AppendRowToSheet(ws As Worksheet, colMap As Object, _
 End Sub
 
 ' ============================================================
-' 跳出多選檔案對話框
+' 跳出多選檔案對話框（xlsx）
 ' ============================================================
 Private Function PickFormFiles() As Variant
     If DEFAULT_FOLDER <> "" And Dir(DEFAULT_FOLDER, vbDirectory) <> "" Then
@@ -366,8 +369,8 @@ Private Function PickFormFiles() As Variant
 
     Dim result As Variant
     result = Application.GetOpenFilename( _
-        FileFilter:="CSV 檔案 (*.csv),*.csv,所有檔案 (*.*),*.*", _
-        Title:="請選擇要匯入的問題單 CSV（可多選）", _
+        FileFilter:="Excel 活頁簿 (*.xlsx),*.xlsx,所有檔案 (*.*),*.*", _
+        Title:="請選擇要匯入的問題單 xlsx（可多選）", _
         MultiSelect:=True)
 
     If VarType(result) = vbBoolean Then
@@ -398,26 +401,65 @@ Private Function ToStringArray(selected As Variant) As String()
 End Function
 
 ' ============================================================
-' 解析表單 CSV，回傳「項目名稱 → 內容」字典
+' 解析問題單 xlsx，回傳「項目名稱 → 內容」字典
+'
+' 問題單 xlsx 欄位結構（與 test form.csv 相同）：
+'   A欄：編號　B欄：項目　C欄：內容（使用者填寫）　D欄：說明及範例
+'   第 1 列為標題，第 2 列起為資料
 ' ============================================================
-Private Function ParseFormCSV(formRows() As String) As Object
-    Dim dict As Object
-    Set dict = CreateObject("Scripting.Dictionary")
+Private Function ParseFormXlsx(filePath As String) As Object
+    Dim wb      As Workbook
+    Dim ws      As Worksheet
+    Dim dict    As Object
+    Dim lastRow As Long
+    Dim r       As Long
 
-    Dim r As Long
-    For r = 1 To UBound(formRows)
-        If Trim(formRows(r)) = "" Then GoTo NextRow
-        Dim fCols() As String
-        fCols = SplitCSVLine(formRows(r))
+    Set dict = Nothing
+
+    ' 以唯讀方式開啟，避免干擾使用者
+    On Error Resume Next
+    Application.ScreenUpdating = False
+    Set wb = Workbooks.Open(Filename:=filePath, ReadOnly:=True, _
+                            UpdateLinks:=False, AddToMru:=False)
+    Application.ScreenUpdating = True
+    On Error GoTo 0
+
+    If wb Is Nothing Then
+        Set ParseFormXlsx = Nothing
+        Exit Function
+    End If
+
+    ' 取得指定頁簽（或第一個頁簽）
+    On Error Resume Next
+    If Trim(FORM_SHEET_NAME) <> "" Then
+        Set ws = wb.Sheets(FORM_SHEET_NAME)
+    Else
+        Set ws = wb.Sheets(1)
+    End If
+    On Error GoTo 0
+
+    If ws Is Nothing Then
+        wb.Close SaveChanges:=False
+        Set ParseFormXlsx = Nothing
+        Exit Function
+    End If
+
+    ' 讀取項目 → 內容對應
+    Set dict = CreateObject("Scripting.Dictionary")
+    lastRow = ws.Cells(ws.Rows.Count, 2).End(xlUp).Row   ' B 欄最後一列
+
+    For r = 2 To lastRow   ' 從第 2 列開始（跳過標題）
         Dim itemName As String
         Dim itemVal  As String
-        itemName = Trim(SafeGet(fCols, 1))
-        itemVal  = Trim(SafeGet(fCols, 2))
-        If itemName <> "" Then dict(itemName) = itemVal
-NextRow:
+        itemName = Trim(CStr(ws.Cells(r, 2).Value))   ' B欄：項目
+        itemVal  = Trim(CStr(ws.Cells(r, 3).Value))   ' C欄：內容
+        If itemName <> "" Then
+            dict(itemName) = itemVal
+        End If
     Next r
 
-    Set ParseFormCSV = dict
+    wb.Close SaveChanges:=False
+    Set ParseFormXlsx = dict
 End Function
 
 ' ============================================================
