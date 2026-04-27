@@ -2,6 +2,7 @@
 ' 模組名稱：生成處理單
 ' 功能：讀取 test.csv 的每筆資料，依照 test form.csv 格式
 '       在目前活頁簿中生成一張獨立的工作表（處理單）
+'       若資料列無處理單號，依 年+月+日+流水號2碼 自動產生
 ' 使用方式：在 Excel 按 Alt+F8，執行 GenerateForms
 '
 ' ★ 使用前提：
@@ -16,19 +17,19 @@ Option Explicit
 ' ============================================================
 
 ' --- CSV 檔案名稱（放在與 .xlsm 同一資料夾即可，不需填完整路徑）---
-Const DATA_CSV_NAME     As String = "test.csv"
-Const FORM_CSV_NAME     As String = "test form.csv"
+Const DATA_CSV_NAME As String = "test.csv"
+Const FORM_CSV_NAME As String = "test form.csv"
 
 ' --- 頁簽名稱設定 ---
-Const LOG_SHEET_NAME    As String = "_已處理紀錄"    ' 紀錄已產生單號的頁簽名稱
-Const SHEET_PREFIX      As String = ""               ' 處理單頁簽前綴，例如填 "單-" 則頁簽名稱為「單-2025012201」
-Const SHEET_SUFFIX      As String = ""               ' 處理單頁簽後綴，例如填 "-完成" 則頁簽名稱為「2025012201-完成」
+Const LOG_SHEET_NAME As String = "_已處理紀錄"  ' 紀錄已產生單號的頁簽名稱
+Const SHEET_PREFIX   As String = ""             ' 處理單頁簽前綴，例如填 "單-" 則頁簽為「單-2025012201」
+Const SHEET_SUFFIX   As String = ""             ' 處理單頁簽後綴，例如填 "-完成" 則頁簽為「2025012201-完成」
 
 ' --- 頁簽顏色設定（RGB 格式）---
 '     處理單頁簽顏色（預設：淡藍）
-Const TAB_R As Integer = 173
-Const TAB_G As Integer = 216
-Const TAB_B As Integer = 230
+Const TAB_R     As Integer = 173
+Const TAB_G     As Integer = 216
+Const TAB_B     As Integer = 230
 '     紀錄頁簽顏色（預設：金黃）
 Const LOG_TAB_R As Integer = 255
 Const LOG_TAB_G As Integer = 192
@@ -49,7 +50,7 @@ Const HEADER_BG_B As Integer = 238
 ' ============================================================
 
 ' ============================================================
-' 主程式：掃描 test.csv，對每筆新資料產生一張處理單工作表
+' 主程式
 ' ============================================================
 Sub GenerateForms()
 
@@ -57,54 +58,71 @@ Sub GenerateForms()
     Dim dataRows()   As String
     Dim formRows()   As String
     Dim i            As Long
-    Dim processedIDs As Object
+    Dim processedIDs As Object   ' 已處理的處理單號 Dictionary
+    Dim dateSeqMap   As Object   ' 各日期已使用的最大流水號 Dictionary（格式 key=YYYYMMDD, val=最大序號）
     Dim basePath     As String
+    Dim dataPath     As String
+    Dim formPath     As String
+    Dim csvModified  As Boolean  ' 是否有回寫 CSV 的需要
 
-    ' --- 自動取得 .xlsm 所在資料夾路徑 ---
     basePath = ThisWorkbook.Path & Application.PathSeparator
-
-    Dim dataPath As String
-    Dim formPath As String
     dataPath = basePath & DATA_CSV_NAME
     formPath = basePath & FORM_CSV_NAME
 
-    ' --- 確認 CSV 檔案存在 ---
+    ' --- 確認 CSV 存在 ---
     If Dir(dataPath) = "" Then
-        MsgBox "找不到資料檔：" & dataPath & Chr(10) & "請確認檔案與 .xlsm 放在同一資料夾。", vbCritical
+        MsgBox "找不到資料檔：" & dataPath & Chr(10) & _
+               "請確認檔案與 .xlsm 放在同一資料夾。", vbCritical
         Exit Sub
     End If
     If Dir(formPath) = "" Then
-        MsgBox "找不到表單格式檔：" & formPath & Chr(10) & "請確認檔案與 .xlsm 放在同一資料夾。", vbCritical
+        MsgBox "找不到表單格式檔：" & formPath & Chr(10) & _
+               "請確認檔案與 .xlsm 放在同一資料夾。", vbCritical
         Exit Sub
     End If
 
     ' --- 初始化紀錄工作表 ---
     Set wsLog = GetOrCreateLogSheet()
 
-    ' --- 讀入已處理的單號 ---
+    ' --- 從紀錄工作表載入：已處理單號 & 各日期最大流水號 ---
     Set processedIDs = CreateObject("Scripting.Dictionary")
+    Set dateSeqMap   = CreateObject("Scripting.Dictionary")
+
     Dim logRow As Long
     For logRow = 2 To wsLog.Cells(wsLog.Rows.Count, 1).End(xlUp).Row
         Dim existingID As String
-        existingID = Trim(wsLog.Cells(logRow, 1).Value)
-        If existingID <> "" Then
+        existingID = Trim(CStr(wsLog.Cells(logRow, 1).Value))
+        If Len(existingID) >= 10 Then
             processedIDs(existingID) = True
+            ' 從單號前 8 碼取得日期前綴（YYYYMMDD），後 2 碼為流水號
+            Dim dateKey As String
+            Dim seqNum  As Long
+            dateKey = Left(existingID, 8)
+            seqNum  = CLng(Right(existingID, 2))
+            If dateSeqMap.Exists(dateKey) Then
+                If seqNum > dateSeqMap(dateKey) Then
+                    dateSeqMap(dateKey) = seqNum
+                End If
+            Else
+                dateSeqMap(dateKey) = seqNum
+            End If
         End If
     Next logRow
 
-    ' --- 讀取兩個 CSV ---
+    ' --- 讀取 test.csv ---
     dataRows = ReadCSV(dataPath)
     If UBound(dataRows) < 1 Then
         MsgBox DATA_CSV_NAME & " 沒有資料列，請確認檔案內容。", vbExclamation
         Exit Sub
     End If
+
+    ' --- 讀取 test form.csv ---
     formRows = ReadCSV(formPath)
 
-    ' --- 解析 test.csv 欄位標題（第 1 列，索引 0）---
+    ' --- 解析欄位標題（第 1 列，索引 0）---
     Dim headers() As String
     headers = SplitCSVLine(dataRows(0))
 
-    ' --- 建立欄位名稱 → 索引 的對應 ---
     Dim colMap As Object
     Set colMap = CreateObject("Scripting.Dictionary")
     Dim h As Long
@@ -112,9 +130,18 @@ Sub GenerateForms()
         colMap(Trim(headers(h))) = h
     Next h
 
-    ' --- 逐筆處理資料（從第 2 列開始，索引 1）---
-    Dim newCount As Long
-    newCount = 0
+    ' 取得「處理單號」所在欄位的索引（供回寫 CSV 用）
+    Dim orderIDColIdx As Long
+    orderIDColIdx = -1
+    If colMap.Exists("處理單號") Then
+        orderIDColIdx = colMap("處理單號")
+    End If
+
+    ' --- 逐筆處理資料 ---
+    Dim newCount    As Long
+    Dim csvChanged  As Boolean
+    newCount   = 0
+    csvChanged = False
 
     For i = 1 To UBound(dataRows)
         If Trim(dataRows(i)) = "" Then GoTo NextRow
@@ -122,10 +149,49 @@ Sub GenerateForms()
         Dim cols() As String
         cols = SplitCSVLine(dataRows(i))
 
-        ' 取得處理單號
+        ' 取得或自動產生處理單號
         Dim orderID As String
         orderID = GetCol(cols, colMap, "處理單號")
-        If orderID = "" Then GoTo NextRow
+
+        If orderID = "" Then
+            ' ── 自動產生單號 ──────────────────────────────
+            Dim yr  As String
+            Dim mo  As String
+            Dim dy  As String
+            yr = GetCol(cols, colMap, "年")
+            mo = GetCol(cols, colMap, "月")
+            dy = GetCol(cols, colMap, "日")
+
+            If yr = "" Or mo = "" Or dy = "" Then GoTo NextRow
+
+            ' 補零至 2 位（月、日）
+            Dim datePfx As String
+            datePfx = yr & Format(CLng(mo), "00") & Format(CLng(dy), "00")
+
+            ' 計算下一個流水號
+            Dim nextSeq As Long
+            If dateSeqMap.Exists(datePfx) Then
+                nextSeq = dateSeqMap(datePfx) + 1
+            Else
+                nextSeq = 1
+            End If
+
+            If nextSeq > 99 Then
+                MsgBox "日期 " & datePfx & " 的流水號已達上限（99），請改用其他方式編號。", vbExclamation
+                GoTo NextRow
+            End If
+
+            orderID = datePfx & Format(nextSeq, "00")
+            dateSeqMap(datePfx) = nextSeq
+
+            ' 把產生的單號回寫到 dataRows（之後一併存回 CSV）
+            If orderIDColIdx >= 0 Then
+                cols = SetCol(cols, orderIDColIdx, orderID)
+                dataRows(i) = JoinCSVLine(cols)
+                csvChanged = True
+            End If
+            ' ────────────────────────────────────────────
+        End If
 
         ' 若已處理過，跳過
         If processedIDs.Exists(orderID) Then GoTo NextRow
@@ -145,16 +211,23 @@ Sub GenerateForms()
 NextRow:
     Next i
 
+    ' --- 若有自動產生的單號，回寫 CSV ---
+    If csvChanged Then
+        WriteCSV dataPath, dataRows
+    End If
+
     If newCount = 0 Then
         MsgBox "沒有新的資料需要處理。", vbInformation
     Else
-        MsgBox "完成！共新增了 " & newCount & " 張處理單。", vbInformation
+        MsgBox "完成！共新增了 " & newCount & " 張處理單。" & _
+               IIf(csvChanged, Chr(10) & "（已自動產生的處理單號寫回 " & DATA_CSV_NAME & "）", ""), _
+               vbInformation
     End If
 
 End Sub
 
 ' ============================================================
-' 建立一張處理單工作表，填入表單格式並對應資料
+' 建立一張處理單工作表
 ' ============================================================
 Private Function CreateFormSheet(orderID As String, cols() As String, _
                                   colMap As Object, formRows() As String) As Worksheet
@@ -162,21 +235,16 @@ Private Function CreateFormSheet(orderID As String, cols() As String, _
     Dim ws     As Worksheet
     Dim shName As String
 
-    ' 組合頁簽名稱：前綴 + 單號 + 後綴（最多 31 字元）
     shName = CleanSheetName(SHEET_PREFIX & orderID & SHEET_SUFFIX)
 
-    ' 若已有同名工作表則先刪除
     On Error Resume Next
     Application.DisplayAlerts = False
     ThisWorkbook.Sheets(shName).Delete
     Application.DisplayAlerts = True
     On Error GoTo 0
 
-    ' 新增工作表並命名
     Set ws = ThisWorkbook.Sheets.Add(After:=ThisWorkbook.Sheets(ThisWorkbook.Sheets.Count))
     ws.Name = shName
-
-    ' 設定頁簽顏色
     ws.Tab.Color = RGB(TAB_R, TAB_G, TAB_B)
 
     ' --- 標題列 ---
@@ -203,7 +271,7 @@ Private Function CreateFormSheet(orderID As String, cols() As String, _
         .Borders.LineStyle = xlContinuous
     End With
 
-    ' --- 欄位對應表：test form.csv 的項目 → test.csv 的欄位名稱 ---
+    ' --- 欄位對應表 ---
     Dim fieldMap As Object
     Set fieldMap = CreateObject("Scripting.Dictionary")
     fieldMap("年")               = "年"
@@ -229,7 +297,7 @@ Private Function CreateFormSheet(orderID As String, cols() As String, _
     fieldMap("處理紀錄")           = "處理紀錄"
     fieldMap("備註")              = "備註"
 
-    ' --- 依照 test form.csv 逐列寫入表單 ---
+    ' --- 逐列填入表單 ---
     Dim r      As Long
     Dim rowIdx As Long
     rowIdx = 3
@@ -247,28 +315,22 @@ Private Function CreateFormSheet(orderID As String, cols() As String, _
         fItem = Trim(SafeGet(fCols, 1))
         fDesc = SafeGet(fCols, 3)
 
-        ' 從資料中取得對應內容
         Dim cellValue As String
         cellValue = ""
         If fieldMap.Exists(fItem) Then
             cellValue = GetCol(cols, colMap, fieldMap(fItem))
         End If
 
-        ' 寫入工作表
         ws.Cells(rowIdx, 1).Value = fNo
         ws.Cells(rowIdx, 2).Value = fItem
         ws.Cells(rowIdx, 3).Value = cellValue
         ws.Cells(rowIdx, 4).Value = fDesc
 
-        ' 奇偶列底色交替
         If (rowIdx Mod 2) = 1 Then
             ws.Range(ws.Cells(rowIdx, 1), ws.Cells(rowIdx, 4)).Interior.Color = RGB(242, 242, 242)
         End If
-
-        ' 外框線
         ws.Range(ws.Cells(rowIdx, 1), ws.Cells(rowIdx, 4)).Borders.LineStyle = xlContinuous
 
-        ' 內容較長的欄位：加高列高並自動換行
         If fItem = "狀況陳述" Or fItem = "處理紀錄" Or fItem = "備註" Then
             ws.Rows(rowIdx).RowHeight = 60
             ws.Cells(rowIdx, 3).WrapText = True
@@ -278,13 +340,11 @@ Private Function CreateFormSheet(orderID As String, cols() As String, _
 NextFormRow:
     Next r
 
-    ' --- 欄寬 ---
     ws.Columns("A").ColumnWidth = 6
     ws.Columns("B").ColumnWidth = 22
     ws.Columns("C").ColumnWidth = 35
     ws.Columns("D").ColumnWidth = 45
 
-    ' --- 凍結前兩列 ---
     ws.Activate
     ActiveWindow.FreezePanes = False
     ws.Range("A3").Select
@@ -316,7 +376,7 @@ Private Function GetOrCreateLogSheet() As Worksheet
 End Function
 
 ' ============================================================
-' 讀取 CSV 檔案，回傳每列字串陣列（含 UTF-8 BOM 處理）
+' 讀取 CSV，回傳每列字串陣列（含 UTF-8 BOM 處理）
 ' ============================================================
 Private Function ReadCSV(filePath As String) As String()
     Dim fileNum   As Integer
@@ -332,9 +392,8 @@ Private Function ReadCSV(filePath As String) As String()
 
     Do While Not EOF(fileNum)
         Line Input #fileNum, oneLine
-        ' 移除 UTF-8 BOM
         If lineCount = 0 And Left(oneLine, 1) = Chr(239) Then
-            oneLine = Mid(oneLine, 4)
+            oneLine = Mid(oneLine, 4)   ' 移除 UTF-8 BOM
         End If
         ReDim Preserve lines(lineCount)
         lines(lineCount) = oneLine
@@ -346,7 +405,24 @@ Private Function ReadCSV(filePath As String) As String()
 End Function
 
 ' ============================================================
-' 解析單行 CSV（支援 Tab 分隔、逗號分隔、雙引號內含分隔符）
+' 回寫 CSV（將修改後的 dataRows 存回檔案）
+' ============================================================
+Private Sub WriteCSV(filePath As String, dataRows() As String)
+    Dim fileNum As Integer
+    Dim i       As Long
+
+    fileNum = FreeFile()
+    Open filePath For Output As #fileNum
+
+    For i = 0 To UBound(dataRows)
+        Print #fileNum, dataRows(i)
+    Next i
+
+    Close #fileNum
+End Sub
+
+' ============================================================
+' 解析單行 CSV（支援 Tab / 逗號分隔、雙引號內含分隔符）
 ' ============================================================
 Private Function SplitCSVLine(line As String) As String()
     Dim result()  As String
@@ -377,6 +453,40 @@ Private Function SplitCSVLine(line As String) As String()
 
     result(count) = Trim(field)
     SplitCSVLine = result
+End Function
+
+' ============================================================
+' 將欄位陣列重新組合成 CSV 行（Tab 分隔，有空格則加引號）
+' ============================================================
+Private Function JoinCSVLine(cols() As String) As String
+    Dim result As String
+    Dim i      As Long
+    Dim cell   As String
+
+    result = ""
+    For i = 0 To UBound(cols)
+        cell = cols(i)
+        If InStr(cell, Chr(9)) > 0 Or InStr(cell, ",") > 0 Or InStr(cell, """") > 0 Then
+            cell = """" & Replace(cell, """", """""") & """"
+        End If
+        If i = 0 Then
+            result = cell
+        Else
+            result = result & Chr(9) & cell
+        End If
+    Next i
+
+    JoinCSVLine = result
+End Function
+
+' ============================================================
+' 設定欄位陣列中指定索引的值，回傳更新後的陣列
+' ============================================================
+Private Function SetCol(cols() As String, idx As Long, val As String) As String()
+    If idx <= UBound(cols) Then
+        cols(idx) = val
+    End If
+    SetCol = cols
 End Function
 
 ' ============================================================
