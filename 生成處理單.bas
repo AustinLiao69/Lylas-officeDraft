@@ -5,7 +5,7 @@
 '   1. 執行 SubmitForm（Alt+F8 → SubmitForm）
 '   2. 跳出檔案選擇視窗，選取一個或多個已填好的問題單 CSV
 '   3. VBA 自動產生處理單號（年+月+日+流水號2碼）
-'   4. 將每份表單的資料謄寫為一筆新資料，追加到總表 CSV
+'   4. 將資料追加到指定 xlsm 活頁簿的指定頁簽（總表）
 '
 ' 【使用前提】
 '   將此模組匯入您的 .xlsm 活頁簿，再修改下方路徑設定區。
@@ -17,39 +17,67 @@ Option Explicit
 ' ║          ★★★ 路徑設定區 ─ 請在這裡填寫路徑 ★★★           ║
 ' ╚══════════════════════════════════════════════════════════╝
 
-' ── 總表 CSV 完整路徑（所有表單資料彙整到此檔案）────────────
-' 範例：C:\Users\王小明\Desktop\test.csv
-Const MASTER_CSV_PATH As String = "C:\請填入\總表CSV的完整路徑\test.csv"
+' ── 目標 xlsm 活頁簿完整路徑 ────────────────────────────────
+' 若總表就在「執行此巨集的同一個活頁簿」，請填 ""（留空）
+' 範例：C:\Users\王小明\Desktop\問題單總表.xlsm
+Const TARGET_WB_PATH As String = ""
+
+' ── 總表所在的頁簽名稱 ──────────────────────────────────────
+' 範例：問題單總表
+Const TARGET_SHEET_NAME As String = "請填入頁簽名稱"
 
 ' ── 開啟檔案選擇視窗時的預設資料夾 ─────────────────────────
 ' 範例：C:\Users\王小明\Desktop\問題單\
-' 留空("")則使用上次開啟的位置
+' 留空 "" 則記憶上次開啟的位置
 Const DEFAULT_FOLDER As String = ""
 
 ' ╔══════════════════════════════════════════════════════════╗
 ' ║                  ★★★ 其他設定區 ★★★                      ║
 ' ╚══════════════════════════════════════════════════════════╝
 
-' ── 主活頁簿中紀錄工作表的頁簽名稱 ─────────────────────────
+' ── 巨集所在活頁簿中的「流水號紀錄」頁簽名稱 ────────────────
 Const LOG_SHEET_NAME As String = "_已處理紀錄"
 
-' ── 紀錄工作表頁簽顏色（RGB）───────────────────────────────
+' ── 紀錄頁簽顏色（RGB）─────────────────────────────────────
 Const LOG_TAB_R As Integer = 255
 Const LOG_TAB_G As Integer = 192
 Const LOG_TAB_B As Integer = 0
+
+' ── 總表標題列顏色（RGB）────────────────────────────────────
+Const HDR_BG_R As Integer = 68
+Const HDR_BG_G As Integer = 114
+Const HDR_BG_B As Integer = 196
 
 ' ════════════════════════════════════════════════════════════
 ' ★ 設定區結束，以下請勿隨意修改
 ' ════════════════════════════════════════════════════════════
 
+' 總表欄位順序（與 test form.csv 的項目對應）
+Private Const MASTER_COLUMNS As String = _
+    "處理單號,年,月,日,轉傳人,報告人,處理人,狀況發生日期,狀況陳述," & _
+    "進度燈號,簡訊索引,短網址,保戶身分證字號(ID),發生問題的管道," & _
+    "裝置品牌及型號,裝置系統及版本,保戶所使用的瀏覽器," & _
+    "報表代號,保單號碼,初判結果,處理紀錄,備註"
+
 ' ============================================================
-' 主程式：跳出選擇視窗 → 逐份表單謄入總表
+' 主程式
 ' ============================================================
 Sub SubmitForm()
 
-    ' --- 驗證總表路徑設定 ---
-    If InStr(MASTER_CSV_PATH, "請填入") > 0 Or MASTER_CSV_PATH = "" Then
-        MsgBox "請先在 VBA 設定區填寫「總表 CSV 路徑」(MASTER_CSV_PATH)。", vbCritical
+    ' --- 驗證頁簽設定 ---
+    If InStr(TARGET_SHEET_NAME, "請填入") > 0 Or TARGET_SHEET_NAME = "" Then
+        MsgBox "請先在 VBA 設定區填寫「總表頁簽名稱」(TARGET_SHEET_NAME)。", vbCritical
+        Exit Sub
+    End If
+
+    ' --- 取得目標活頁簿與工作表 ---
+    Dim targetWB As Workbook
+    Dim targetWS As Worksheet
+    Dim needClose As Boolean   ' 是否需要最後關閉（開啟的外部檔）
+
+    If Not OpenTargetWorkbook(targetWB, needClose) Then Exit Sub
+    If Not GetTargetSheet(targetWB, targetWS) Then
+        If needClose Then targetWB.Close SaveChanges:=False
         Exit Sub
     End If
 
@@ -57,57 +85,24 @@ Sub SubmitForm()
     Dim selected As Variant
     selected = PickFormFiles()
 
-    ' 使用者按取消
     If IsEmpty(selected) Then
         MsgBox "未選擇任何檔案，作業取消。", vbInformation
+        If needClose Then targetWB.Close SaveChanges:=False
         Exit Sub
     End If
 
-    ' 若只選一個檔案，GetOpenFilename 回傳字串而非陣列，統一轉成陣列
+    ' 統一轉為字串陣列
     Dim filePaths() As String
-    If VarType(selected) = vbString Then
-        ReDim filePaths(0)
-        filePaths(0) = CStr(selected)
-    Else
-        Dim cnt As Long
-        cnt = UBound(selected) - LBound(selected)
-        ReDim filePaths(cnt)
-        Dim fi As Long
-        For fi = 0 To cnt
-            filePaths(fi) = CStr(selected(LBound(selected) + fi))
-        Next fi
-    End If
+    filePaths = ToStringArray(selected)
 
-    ' --- 確保總表存在 ---
-    EnsureMasterCSVExists
-
-    ' --- 讀取總表欄位標題與現有資料 ---
-    Dim masterRows() As String
-    masterRows = ReadCSV(MASTER_CSV_PATH)
-
-    Dim masterHeaders() As String
-    masterHeaders = SplitCSVLine(masterRows(0))
-
-    Dim colMap As Object
-    Set colMap = CreateObject("Scripting.Dictionary")
-    Dim h As Long
-    For h = 0 To UBound(masterHeaders)
-        colMap(Trim(masterHeaders(h))) = h
-    Next h
-
-    ' --- 收集總表中已存在的處理單號（防重複）---
+    ' --- 讀取總表現有欄位標題 & 已存在的處理單號 ---
+    Dim colMap     As Object
     Dim existingIDs As Object
+    Set colMap      = CreateObject("Scripting.Dictionary")
     Set existingIDs = CreateObject("Scripting.Dictionary")
-    Dim er As Long
-    For er = 1 To UBound(masterRows)
-        If Trim(masterRows(er)) <> "" Then
-            Dim exCols() As String
-            exCols = SplitCSVLine(masterRows(er))
-            Dim exID As String
-            exID = GetCol(exCols, colMap, "處理單號")
-            If exID <> "" Then existingIDs(exID) = True
-        End If
-    Next er
+
+    ReadSheetHeaders targetWS, colMap
+    ReadExistingIDs  targetWS, colMap, existingIDs
 
     ' --- 逐份表單處理 ---
     Dim successCount As Long
@@ -127,13 +122,11 @@ Sub SubmitForm()
             GoTo NextFile
         End If
 
-        ' 讀取並解析表單
+        ' 解析表單
         Dim formRows() As String
         formRows = ReadCSV(fPath)
-
         Dim formData As Object
         Set formData = ParseFormCSV(formRows)
-
         If formData Is Nothing Then
             errorList = errorList & Chr(10) & "  ・無法解析：" & fPath
             GoTo NextFile
@@ -144,7 +137,6 @@ Sub SubmitForm()
         yr = FormVal(formData, "年")
         mo = FormVal(formData, "月")
         dy = FormVal(formData, "日")
-
         If yr = "" Or mo = "" Or dy = "" Then
             errorList = errorList & Chr(10) & "  ・缺少年/月/日，略過：" & fPath
             skipCount = skipCount + 1
@@ -154,7 +146,6 @@ Sub SubmitForm()
         ' 取得或自動產生處理單號
         Dim orderID As String
         orderID = FormVal(formData, "處理單號")
-
         If orderID = "" Then
             Dim datePfx As String
             datePfx = yr & Format(CLng(mo), "00") & Format(CLng(dy), "00")
@@ -175,21 +166,8 @@ Sub SubmitForm()
             GoTo NextFile
         End If
 
-        ' 組合新資料列
-        Dim newRow() As String
-        ReDim newRow(UBound(masterHeaders))
-        For h = 0 To UBound(masterHeaders)
-            Dim colName As String
-            colName = Trim(masterHeaders(h))
-            If colName = "處理單號" Then
-                newRow(h) = orderID
-            Else
-                newRow(h) = FormVal(formData, colName)
-            End If
-        Next h
-
-        ' 追加到總表
-        AppendRowToCSV MASTER_CSV_PATH, newRow
+        ' 將資料列寫入總表工作表
+        AppendRowToSheet targetWS, colMap, formData, orderID
 
         ' 更新紀錄
         existingIDs(orderID) = True
@@ -199,39 +177,190 @@ Sub SubmitForm()
 NextFile:
     Next i
 
+    ' --- 儲存目標活頁簿 ---
+    targetWB.Save
+    If needClose Then targetWB.Close SaveChanges:=False
+
     ' --- 顯示結果 ---
     Dim msg As String
     msg = "處理完成！" & Chr(10) & Chr(10) & _
           "  成功匯入：" & successCount & " 筆" & Chr(10) & _
-          "  略過不處理：" & skipCount & " 筆" & Chr(10) & Chr(10) & _
-          "總表路徑：" & MASTER_CSV_PATH
+          "  略過：" & skipCount & " 筆" & Chr(10) & Chr(10) & _
+          "已儲存到：[" & targetWB.Name & "] 頁簽「" & TARGET_SHEET_NAME & "」"
 
     If errorList <> "" Then
         msg = msg & Chr(10) & Chr(10) & "【注意事項】" & errorList
     End If
-
     MsgBox msg, vbInformation
 
 End Sub
 
 ' ============================================================
-' 跳出多選檔案對話框，回傳選取的路徑（Variant，可能是字串或陣列）
+' 開啟目標活頁簿（若 TARGET_WB_PATH 為空則用 ThisWorkbook）
 ' ============================================================
-Private Function PickFormFiles() As Variant
-    Dim initDir As String
+Private Function OpenTargetWorkbook(ByRef wb As Workbook, ByRef needClose As Boolean) As Boolean
+    OpenTargetWorkbook = True
+    needClose = False
 
-    ' 設定預設開啟資料夾
-    If DEFAULT_FOLDER <> "" And Dir(DEFAULT_FOLDER, vbDirectory) <> "" Then
-        initDir = DEFAULT_FOLDER
-    Else
-        initDir = ""
+    ' 留空 → 使用執行巨集的活頁簿本身
+    If Trim(TARGET_WB_PATH) = "" Then
+        Set wb = ThisWorkbook
+        Exit Function
     End If
 
-    ' 切換到預設資料夾（讓對話框從該位置開啟）
-    If initDir <> "" Then
+    If InStr(TARGET_WB_PATH, "請填入") > 0 Then
+        MsgBox "請在設定區填寫「目標 xlsm 路徑」(TARGET_WB_PATH)，" & Chr(10) & _
+               "或留空 """" 以使用執行巨集的活頁簿。", vbCritical
+        OpenTargetWorkbook = False
+        Exit Function
+    End If
+
+    If Dir(TARGET_WB_PATH) = "" Then
+        MsgBox "找不到目標活頁簿：" & Chr(10) & TARGET_WB_PATH, vbCritical
+        OpenTargetWorkbook = False
+        Exit Function
+    End If
+
+    ' 檢查是否已開啟
+    Dim w As Workbook
+    For Each w In Workbooks
+        If LCase(w.FullName) = LCase(TARGET_WB_PATH) Then
+            Set wb = w
+            Exit Function
+        End If
+    Next w
+
+    ' 尚未開啟則開啟之
+    Set wb = Workbooks.Open(TARGET_WB_PATH)
+    needClose = False   ' 開啟後不自動關閉（讓使用者手動關）
+End Function
+
+' ============================================================
+' 取得目標工作表；若不存在則新建並建立標題列
+' ============================================================
+Private Function GetTargetSheet(wb As Workbook, ByRef ws As Worksheet) As Boolean
+    GetTargetSheet = True
+
+    On Error Resume Next
+    Set ws = wb.Sheets(TARGET_SHEET_NAME)
+    On Error GoTo 0
+
+    If ws Is Nothing Then
+        ' 詢問是否建立新頁簽
+        Dim ans As Integer
+        ans = MsgBox("活頁簿「" & wb.Name & "」中找不到頁簽「" & TARGET_SHEET_NAME & "」。" & Chr(10) & _
+                     "是否自動建立此頁簽（含欄位標題）？", vbYesNo + vbQuestion)
+        If ans = vbNo Then
+            GetTargetSheet = False
+            Exit Function
+        End If
+        Set ws = wb.Sheets.Add(After:=wb.Sheets(wb.Sheets.Count))
+        ws.Name = TARGET_SHEET_NAME
+        CreateSheetHeaders ws
+    End If
+End Function
+
+' ============================================================
+' 在工作表第 1 列建立欄位標題（若標題列已存在則跳過）
+' ============================================================
+Private Sub CreateSheetHeaders(ws As Worksheet)
+    If Trim(CStr(ws.Cells(1, 1).Value)) <> "" Then Exit Sub
+
+    Dim cols() As String
+    cols = Split(MASTER_COLUMNS, ",")
+    Dim c As Long
+    For c = 0 To UBound(cols)
+        ws.Cells(1, c + 1).Value = Trim(cols(c))
+    Next c
+
+    With ws.Range(ws.Cells(1, 1), ws.Cells(1, UBound(cols) + 1))
+        .Font.Bold = True
+        .Font.Color = RGB(255, 255, 255)
+        .Interior.Color = RGB(HDR_BG_R, HDR_BG_G, HDR_BG_B)
+    End With
+    ws.Rows(1).RowHeight = 22
+End Sub
+
+' ============================================================
+' 讀取工作表標題列，建立「欄位名稱 → 欄號(1-based)」字典
+' ============================================================
+Private Sub ReadSheetHeaders(ws As Worksheet, colMap As Object)
+    Dim lastCol As Long
+    lastCol = ws.Cells(1, ws.Columns.Count).End(xlToLeft).Column
+
+    Dim c As Long
+    For c = 1 To lastCol
+        Dim hdr As String
+        hdr = Trim(CStr(ws.Cells(1, c).Value))
+        If hdr <> "" Then colMap(hdr) = c
+    Next c
+
+    ' 若標題列完全空白 → 自動建立
+    If colMap.Count = 0 Then
+        CreateSheetHeaders ws
+        ReadSheetHeaders ws, colMap
+    End If
+End Sub
+
+' ============================================================
+' 讀取工作表中已存在的處理單號（防重複）
+' ============================================================
+Private Sub ReadExistingIDs(ws As Worksheet, colMap As Object, existingIDs As Object)
+    If Not colMap.Exists("處理單號") Then Exit Sub
+
+    Dim idCol   As Long
+    Dim lastRow As Long
+    idCol   = colMap("處理單號")
+    lastRow = ws.Cells(ws.Rows.Count, idCol).End(xlUp).Row
+
+    Dim r As Long
+    For r = 2 To lastRow
+        Dim v As String
+        v = Trim(CStr(ws.Cells(r, idCol).Value))
+        If v <> "" Then existingIDs(v) = True
+    Next r
+End Sub
+
+' ============================================================
+' 將一筆表單資料寫入工作表的下一列空白列
+' ============================================================
+Private Sub AppendRowToSheet(ws As Worksheet, colMap As Object, _
+                              formData As Object, orderID As String)
+    ' 找下一列
+    Dim lastRow As Long
+    lastRow = ws.Cells(ws.Rows.Count, 1).End(xlUp).Row + 1
+
+    ' 依總表欄位順序寫入
+    Dim cols() As String
+    cols = Split(MASTER_COLUMNS, ",")
+    Dim c As Long
+    For c = 0 To UBound(cols)
+        Dim colName As String
+        colName = Trim(cols(c))
+
+        Dim colIdx As Long
+        If colMap.Exists(colName) Then
+            colIdx = colMap(colName)
+        Else
+            colIdx = c + 1   ' fallback：依序排列
+        End If
+
+        If colName = "處理單號" Then
+            ws.Cells(lastRow, colIdx).Value = orderID
+        Else
+            ws.Cells(lastRow, colIdx).Value = FormVal(formData, colName)
+        End If
+    Next c
+End Sub
+
+' ============================================================
+' 跳出多選檔案對話框
+' ============================================================
+Private Function PickFormFiles() As Variant
+    If DEFAULT_FOLDER <> "" And Dir(DEFAULT_FOLDER, vbDirectory) <> "" Then
         On Error Resume Next
-        ChDrive Left(initDir, 2)
-        ChDir initDir
+        ChDrive Left(DEFAULT_FOLDER, 2)
+        ChDir DEFAULT_FOLDER
         On Error GoTo 0
     End If
 
@@ -241,12 +370,31 @@ Private Function PickFormFiles() As Variant
         Title:="請選擇要匯入的問題單 CSV（可多選）", _
         MultiSelect:=True)
 
-    ' 使用者按取消時回傳 False
     If VarType(result) = vbBoolean Then
         PickFormFiles = Empty
     Else
         PickFormFiles = result
     End If
+End Function
+
+' ============================================================
+' 將 GetOpenFilename 的回傳值統一轉為字串陣列
+' ============================================================
+Private Function ToStringArray(selected As Variant) As String()
+    Dim arr() As String
+    If VarType(selected) = vbString Then
+        ReDim arr(0)
+        arr(0) = CStr(selected)
+    Else
+        Dim cnt As Long
+        cnt = UBound(selected) - LBound(selected)
+        ReDim arr(cnt)
+        Dim i As Long
+        For i = 0 To cnt
+            arr(i) = CStr(selected(LBound(selected) + i))
+        Next i
+    End If
+    ToStringArray = arr
 End Function
 
 ' ============================================================
@@ -263,11 +411,9 @@ Private Function ParseFormCSV(formRows() As String) As Object
         fCols = SplitCSVLine(formRows(r))
         Dim itemName As String
         Dim itemVal  As String
-        itemName = Trim(SafeGet(fCols, 1))   ' 第 2 欄：項目
-        itemVal  = Trim(SafeGet(fCols, 2))   ' 第 3 欄：內容
-        If itemName <> "" Then
-            dict(itemName) = itemVal
-        End If
+        itemName = Trim(SafeGet(fCols, 1))
+        itemVal  = Trim(SafeGet(fCols, 2))
+        If itemName <> "" Then dict(itemName) = itemVal
 NextRow:
     Next r
 
@@ -276,13 +422,10 @@ End Function
 
 ' ============================================================
 ' 取得指定日期前綴的下一個可用流水號
-' 同時檢查 _已處理紀錄 與本次已處理的 existingIDs
 ' ============================================================
 Private Function GetNextSequence(datePfx As String, existingIDs As Object) As Long
     Dim maxSeq As Long
     maxSeq = 0
-
-    ' 掃描 existingIDs（包含總表既有的 + 本次已處理的）
     Dim key As Variant
     For Each key In existingIDs.Keys
         Dim k As String
@@ -293,31 +436,8 @@ Private Function GetNextSequence(datePfx As String, existingIDs As Object) As Lo
             If s > maxSeq Then maxSeq = s
         End If
     Next key
-
     GetNextSequence = maxSeq + 1
 End Function
-
-' ============================================================
-' 確保總表 CSV 存在；若不存在，建立含欄位標題的新檔
-' ============================================================
-Private Sub EnsureMasterCSVExists()
-    If Dir(MASTER_CSV_PATH) <> "" Then Exit Sub
-
-    Dim headers As String
-    headers = "處理單號" & Chr(9) & "年" & Chr(9) & "月" & Chr(9) & "日" & Chr(9) & _
-              "轉傳人" & Chr(9) & "報告人" & Chr(9) & "處理人" & Chr(9) & _
-              "狀況發生日期" & Chr(9) & "狀況陳述" & Chr(9) & "進度燈號" & Chr(9) & _
-              "簡訊索引" & Chr(9) & "短網址" & Chr(9) & "保戶身分證字號(ID)" & Chr(9) & _
-              "發生問題的管道" & Chr(9) & "裝置品牌及型號" & Chr(9) & "裝置系統及版本" & Chr(9) & _
-              "保戶所使用的瀏覽器" & Chr(9) & "報表代號" & Chr(9) & "保單號碼" & Chr(9) & _
-              "初判結果" & Chr(9) & "處理紀錄" & Chr(9) & "備註"
-
-    Dim fileNum As Integer
-    fileNum = FreeFile()
-    Open MASTER_CSV_PATH For Output As #fileNum
-    Print #fileNum, headers
-    Close #fileNum
-End Sub
 
 ' ============================================================
 ' 更新 _已處理紀錄 工作表
@@ -325,7 +445,6 @@ End Sub
 Private Sub UpdateLogSheet(orderID As String, sourceFile As String)
     Dim wsLog   As Worksheet
     Dim nextRow As Long
-
     Set wsLog = GetOrCreateLogSheet()
     nextRow = wsLog.Cells(wsLog.Rows.Count, 1).End(xlUp).Row + 1
     wsLog.Cells(nextRow, 1).Value = orderID
@@ -359,17 +478,6 @@ Private Function GetOrCreateLogSheet() As Worksheet
 End Function
 
 ' ============================================================
-' 追加一列到 CSV 檔案末尾
-' ============================================================
-Private Sub AppendRowToCSV(filePath As String, rowData() As String)
-    Dim fileNum As Integer
-    fileNum = FreeFile()
-    Open filePath For Append As #fileNum
-    Print #fileNum, JoinCSVLine(rowData)
-    Close #fileNum
-End Sub
-
-' ============================================================
 ' 從 formData 字典取值
 ' ============================================================
 Private Function FormVal(formData As Object, key As String) As String
@@ -381,7 +489,7 @@ Private Function FormVal(formData As Object, key As String) As String
 End Function
 
 ' ============================================================
-' 讀取 CSV，回傳每列字串陣列（含 UTF-8 BOM 處理）
+' 讀取 CSV（含 UTF-8 BOM 處理）
 ' ============================================================
 Private Function ReadCSV(filePath As String) As String()
     Dim fileNum   As Integer
@@ -391,7 +499,6 @@ Private Function ReadCSV(filePath As String) As String()
 
     fileNum = FreeFile()
     Open filePath For Input As #fileNum
-
     lineCount = 0
     ReDim lines(0)
 
@@ -410,21 +517,7 @@ Private Function ReadCSV(filePath As String) As String()
 End Function
 
 ' ============================================================
-' 覆寫 CSV 檔案
-' ============================================================
-Private Sub WriteCSV(filePath As String, dataRows() As String)
-    Dim fileNum As Integer
-    Dim i       As Long
-    fileNum = FreeFile()
-    Open filePath For Output As #fileNum
-    For i = 0 To UBound(dataRows)
-        Print #fileNum, dataRows(i)
-    Next i
-    Close #fileNum
-End Sub
-
-' ============================================================
-' 解析單行 CSV（Tab / 逗號分隔，支援雙引號）
+' 解析單行 CSV（Tab / 逗號，支援雙引號）
 ' ============================================================
 Private Function SplitCSVLine(line As String) As String()
     Dim result()  As String
@@ -458,42 +551,7 @@ Private Function SplitCSVLine(line As String) As String()
 End Function
 
 ' ============================================================
-' 將欄位陣列組合為 Tab 分隔的 CSV 行
-' ============================================================
-Private Function JoinCSVLine(cols() As String) As String
-    Dim result As String
-    Dim i      As Long
-    Dim cell   As String
-
-    result = ""
-    For i = 0 To UBound(cols)
-        cell = cols(i)
-        If InStr(cell, Chr(9)) > 0 Or InStr(cell, Chr(10)) > 0 Or InStr(cell, """") > 0 Then
-            cell = """" & Replace(cell, """", """""") & """"
-        End If
-        result = result & IIf(i = 0, "", Chr(9)) & cell
-    Next i
-
-    JoinCSVLine = result
-End Function
-
-' ============================================================
-' 依欄位名稱從 cols 陣列取值
-' ============================================================
-Private Function GetCol(cols() As String, colMap As Object, colName As String) As String
-    If colMap.Exists(colName) Then
-        Dim idx As Long
-        idx = colMap(colName)
-        If idx <= UBound(cols) Then
-            GetCol = Trim(cols(idx))
-            Exit Function
-        End If
-    End If
-    GetCol = ""
-End Function
-
-' ============================================================
-' 安全取陣列元素（避免超出索引）
+' 安全取陣列元素
 ' ============================================================
 Private Function SafeGet(arr() As String, idx As Long) As String
     If idx <= UBound(arr) Then
